@@ -12,7 +12,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 import ml_account as A
 import ml_final as F
 import ml_gap as G
-from build_cache import CACHE
+from build_cache import ML as CACHE
 from engine import COMMISSION
 from short_ml import MIN_PRICE, MIN_VALUE
 

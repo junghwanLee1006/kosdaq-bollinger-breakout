@@ -6,7 +6,7 @@ import pandas as pd
 
 import ml_account as A
 import ml_gap as G
-from build_cache import CACHE
+from build_cache import ML as CACHE
 
 V = {"매일 20종목": (20, .5, False), "매주 10종목(50)": (10, .5, True), "매주 10종목(30)": (10, .3, True)}
 

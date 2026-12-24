@@ -10,6 +10,7 @@ import pandas as pd
 
 DATA = Path(os.environ.get("KRX_DATA_DIR", Path.home() / "Documents/project/quant-krx-data/data"))
 CACHE = Path(__file__).resolve().parent / "cache"
+ML = CACHE / "ml_regime"                                 # 이 브랜치의 모델 파일(ml_*)을 두는 곳. cache는 깃이 관리하지 않으므로, 브랜치를 바꿔도 다른 모델의 점수와 섞이지 않게 나눈다. main은 cache에 바로 둔다
 COLS = ("trade_date,market,ticker,name,open,high,low,close,change_krw,return_pct,"
         "volume,trading_value_krw,market_cap_krw,listed_shares")
 

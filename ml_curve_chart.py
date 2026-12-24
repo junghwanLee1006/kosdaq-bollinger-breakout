@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from build_cache import CACHE
+from build_cache import ML as CACHE
 from ml_account import CAP
 from short_ml import MIN_PRICE, MIN_VALUE, SEEDS
 

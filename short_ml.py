@@ -1,5 +1,5 @@
 """종목 단기 예측 모델(전진 분석). 매년 초, 그때까지의 자료만으로 다시 학습해 그 해의 점수를 매긴다.
-학습 표본을 달리한 모델 여러 개(SEEDS)의 예측을 평균한다. 결과: cache/ml_score_{h}.npy (모델별 예측은 ml_score_{h}{seed:03d}.npy)"""
+학습 표본을 달리한 모델 여러 개(SEEDS)의 예측을 평균한다. 결과: cache/ml_regime/ml_score_{h}.npy (모델별 예측은 ml_score_{h}{seed:03d}.npy)"""
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -8,7 +8,8 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-from build_cache import CACHE
+from build_cache import ML as CACHE
+from regime import regimes
 from short_lib import Short, lag
 
 HS = (3, 5, 10, 20)
@@ -31,19 +32,19 @@ def features(S):
 
 
 def build():
-    S = Short(); D = S.D
+    S = Short(); D = S.D; CACHE.mkdir(exist_ok=True)
     with np.errstate(all="ignore"):
         U = D.universe(min_value=MIN_VALUE, min_price=MIN_PRICE) & S.trade
-        t, j = np.nonzero(U); F = features(S)
-        X = np.empty((len(t), len(F) + 1), np.float32)
+        t, j = np.nonzero(U); F = features(S); G = regimes(S, D, U); n = len(F)
+        X = np.empty((len(t), n + 3), np.float32)                   # 가격·거래량 지표, 코스닥 여부, 국면 표시 2개(그날 모든 종목이 같은 값)
 
         def put(kx):                                                    # 열마다 독립이라 스레드로 나눠 계산
             X[:, kx[0]] = pd.DataFrame(np.where(U, kx[1], np.nan)).rank(axis=1, pct=True).to_numpy(np.float32)[t, j]
         with ThreadPoolExecutor(5) as ex: list(ex.map(put, enumerate(F.values())))
-        X[:, -1] = D.kosdaq[t, j]
+        X[:, n] = D.kosdaq[t, j]; X[:, n + 1] = G["상승장"][t]; X[:, n + 2] = G["고변동"][t]
     np.save(CACHE / "ml_X.npy", X); np.save(CACHE / "ml_tj.npy", np.stack([t, j], 1).astype(np.int32))
     np.save(CACHE / "ml_ybeg.npy", np.array([D.day(f"{y}-01-01") for y in range(2011, D.dates[-1].year + 2)]))      # 해마다의 첫 거래일. 자료의 마지막 해까지 자동으로 늘어난다
-    pd.Series(list(F) + ["kosdaq"]).to_csv(CACHE / "ml_names.csv", index=False)
+    pd.Series([*F, "kosdaq", "up", "wild"]).to_csv(CACHE / "ml_names.csv", index=False)
     print("표본", X.shape)
 
 
