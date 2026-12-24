@@ -12,7 +12,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 import ml_account as A
 import ml_final as F
 import ml_gap as G
-from build_cache import CACHE
+from build_cache import ML as CACHE
 from engine import COMMISSION
 from short_ml import MIN_PRICE, MIN_VALUE
 
@@ -20,7 +20,8 @@ warnings.filterwarnings("ignore")
 RULES = ("매주 10종목, 하위 50%", "매주 20종목, 하위 50%")
 # 지표 묶음: 서로 비슷한 지표끼리는 하나를 섞어도 다른 지표가 대신하므로 묶음 단위로도 잰다
 GROUPS = {"기간별 수익률": ["r1", "r2", "r3", "r5", "r10", "r20", "r60", "r120", "r249"], "밤사이·장중 움직임": ["on1", "day1", "on5", "day5", "on20", "day20"], "가격 위치": ["pos1", "pos5", "hi20", "hi250", "z250", "z20", "rz1", "rz5"],
-          "변동성": ["sd20", "sd60", "sdr", "max20", "min20", "hl20"], "거래량·유동성": ["vr1", "vr5", "turn", "val", "illiq", "upv"], "규모·가격대·시장": ["mcap", "price", "kosdaq"]}
+          "변동성": ["sd20", "sd60", "sdr", "max20", "min20", "hl20"], "거래량·유동성": ["vr1", "vr5", "turn", "val", "illiq", "upv"], "규모·가격대·시장": ["mcap", "price", "kosdaq"],
+          "재무": ["op_mcap", "ni_mcap", "eq_mcap", "op_as", "dop_mcap", "eq_as"]}
 HS = (5, 10, 20)
 IMP = [(y, h) for h in (5, 20) for y in (2014, 2017, 2020, 2023, 2026)]                      # 중요도를 재는 연도와 예측 기간. 평가는 5거래일에 하루씩만 한다
 
