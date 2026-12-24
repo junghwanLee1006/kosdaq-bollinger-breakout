@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 DATA = Path(os.environ.get("KRX_DATA_DIR", Path.home() / "Documents/project/quant-krx-data/data"))
-CACHE = Path(__file__).resolve().parent / "cache"
+CACHE = Path(os.environ.get("KRX_CACHE_DIR", Path(__file__).resolve().parent / "cache"))      # 브랜치를 다른 폴더에 꺼내 돌릴 때는 KRX_CACHE_DIR로 원래 cache를 가리킨다
 COLS = ("trade_date,market,ticker,name,open,high,low,close,change_krw,return_pct,"
         "volume,trading_value_krw,market_cap_krw,listed_shares")
 
