@@ -55,14 +55,19 @@ def label(hs):
         np.save(CACHE / f"ml_ret_{h}.npy", y.astype(np.float32)); np.save(CACHE / f"ml_end_{h}.npy", S.so_i[b, j].astype(np.int32))
 
 
-def fit(a):
+def learn(a):
+    """y년 첫 거래일 전까지 결과가 나온 표본으로 배운 모델."""
     y, h, seed = a
     X, tj, yb, ret, end = (np.load(CACHE / f"ml_{n}.npy", mmap_mode="r") for n in ("X", "tj", "ybeg", f"ret_{h}", f"end_{h}")); t = np.asarray(tj[:, 0]); cut = yb[y - 2011]
-    a0, a1, b0, b1 = np.searchsorted(t, [yb[0], cut - h - 2, cut, yb[y - 2010]])
+    a0, a1 = np.searchsorted(t, [yb[0], cut - h - 2])
     r = np.where(np.asarray(end[a0:a1]) < cut, np.asarray(ret[a0:a1]), np.nan)                # 거래정지로 매도가 그 해 초 뒤로 밀린 표본은 아직 결과를 모르므로 뺀다
     z = pd.Series(r).groupby(t[a0:a1]).rank(pct=True).to_numpy(np.float32)                    # 정답은 같은 날 종목끼리의 수익률 순위
     g = np.random.default_rng(y + 1000 * seed); k = np.flatnonzero(np.isfinite(z)); k = np.sort(g.choice(k, min(len(k), 300_000), replace=False))
-    M = HistGradientBoostingRegressor(max_iter=150, learning_rate=.05, max_leaf_nodes=31, min_samples_leaf=1000, l2_regularization=10., random_state=0).fit(np.asarray(X[a0 + k]), z[k] - .5)
+    return HistGradientBoostingRegressor(max_iter=150, learning_rate=.05, max_leaf_nodes=31, min_samples_leaf=1000, l2_regularization=10., random_state=0).fit(np.asarray(X[a0 + k]), z[k] - .5)
+
+
+def fit(a):
+    y = a[0]; X, tj, yb = (np.load(CACHE / f"ml_{n}.npy", mmap_mode="r") for n in ("X", "tj", "ybeg")); b0, b1 = np.searchsorted(tj[:, 0], [yb[y - 2011], yb[y - 2010]]); M = learn(a)
     return M.predict(np.asarray(X[b0:b1])).astype(np.float32) if b1 > b0 else np.empty(0, np.float32)
 
 

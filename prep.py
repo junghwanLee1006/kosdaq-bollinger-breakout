@@ -54,7 +54,7 @@ def fix_halt_resets(f, traded, listed, shares, close):
     return f, odd
 
 
-def pending_bonus(f, shares, max_wait=60):
+def pending_bonus(f, shares, traded, max_wait=60):
     """무상증자 권리락(f<0.8) 후 신주가 상장될 때까지는 늘어난 주식을 팔 수 없다. 그 기간을 표시한다."""
     pend = np.zeros(f.shape, bool)
     for i, j in zip(*np.nonzero(f < 0.8)):
@@ -64,6 +64,8 @@ def pending_bonus(f, shares, max_wait=60):
         k = np.flatnonzero(shares[i:i + max_wait, j] >= need)
         if len(k):
             pend[i:i + k[0], j] = True
+        elif i + max_wait > len(f) and shares[i, j] == shares[i - 1, j] and traded[i - 1, j]:      # 자료의 끝이라 아직 상장되지 않은 신주. 분할·감자로 기준가가 바뀐 경우는 뺀다
+            pend[i:, j] = True
     return pend
 
 
@@ -91,7 +93,7 @@ def main():
     traded = vol > 0
     shares = panel(d.listed_shares)
     f, odd = fix_halt_resets(f, traded, np.isfinite(close), shares, close)
-    pend = pending_bonus(f, shares)
+    pend = pending_bonus(f, shares, traded)
     print(f"무상증자 신주 상장 대기 {int((pend[1:] & ~pend[:-1]).sum())}건")
     # t일 이전 가격에 곱할 계수 = t일 이후(당일 포함) 기준가 조정의 누적곱
     fut = np.cumprod(f[::-1], axis=0)[::-1]

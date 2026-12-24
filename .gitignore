@@ -2,3 +2,5 @@
 cache/
 __pycache__/
 .env
+# 모의 운용 기록. 브랜치를 바꿔도 남아 있도록 git에 넣지 않는다.
+paper/
