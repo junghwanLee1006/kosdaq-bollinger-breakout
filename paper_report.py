@@ -123,7 +123,7 @@ svg{display:block;width:100%;overflow:visible}svg text{font-size:13px;fill:var(-
 </style></head><body>BODY
 <script>{
 const D=DATA,s=document.getElementById('ch');if(s){
-const N={a:'기본 모델',b:'3일 유지 돌파',k:'코스피',q:'코스닥'},K=Object.keys(N),n=D.t.length,all=K.flatMap(k=>D[k]),f=v=>(v>0?'+':'')+v.toFixed(1)+'%';
+const N={a:'기본 모델',b:'3일 유지 돌파',k:'코스피',q:'코스닥'},K=Object.keys(N),n=D.t.length,all=K.flatMap(k=>D[k]),f=v=>Math.abs(v)<.05?'0.0%':(v>0?'+':'')+v.toFixed(1)+'%';
 let lo=Math.min(...all),hi=Math.max(...all);const st=[.5,1,2,5,10,20,50,100,200].find(x=>(hi-lo)/x<=6)||500;lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;if(lo===hi)hi+=st;
 const tk=[];for(let v=lo;v<=hi+1e-9;v+=st)tk.push(+v.toFixed(2));const tip=document.createElement('div');tip.className='tip';tip.hidden=true;s.parentNode.append(tip);
 new ResizeObserver(()=>{const W=s.clientWidth,H=s.clientHeight,X0=58,wide=W>=700,R=wide?170:14,B=H-26,x=i=>X0+(W-X0-R)*i/(n-1),Y=v=>10+(B-10)*(hi-v)/(hi-lo);
