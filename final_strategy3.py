@@ -9,7 +9,7 @@
       모델은 20일 평균 거래대금 3억 원 이상, 종가 1,000원 이상인 종목만 매긴다. 산 뒤에 거래대금이 줄거나 1,000원 아래로 내려가 점수가 없어지면 중간(0.5)으로 둔다.
 신호일 저녁: 2차와 같은 매수 신호가 나온 1,000원 이상 종목을 점수가 높은 순으로 세운다.
   1) 빈자리가 있으면 위에서부터 빈자리 수만큼 고른다.
-  2) 빈자리가 없으면, 남은 신호 종목의 점수가 가장 약한 보유 종목보다 0.2 이상 높을 때 그 둘을 바꾸기로 한다. 여러 개면 다음 신호 종목과 그다음 약한 종목을 차례로 견준다.
+  2) 빈자리가 없으면, 남은 신호 종목의 점수가 가장 약한 보유 종목보다 0.2 넘게 높을 때 그 둘을 바꾸기로 한다. 여러 개면 다음 신호 종목과 그다음 약한 종목을 차례로 견준다.
   거래정지 중인 종목은 점수가 없고 팔 수도 없으므로, 바꿀 대상에서 빼고 빈자리로도 세지 않는다.
 다음 날 아침: 살 종목의 시가가 신호일 종가보다 3% 넘게 높으면 사지 않는다. 바꾸기로 한 종목도 팔지 않고 그대로 둔다.
 다음 날 마감: 바꾸기로 한 종목을 팔고, 그 돈으로 새 종목을 산다. 둘 다 종가로 계산한다.
@@ -19,6 +19,7 @@
 매도: 바꿀 때만 판다. 보유 일수, 손절, 익절 기준은 없다.
 비중: 10종목, 살 때 계좌의 10%. 산 뒤에는 비중을 다시 맞추지 않는다.
 
+설명서: final3_doc.html
 실행: python final_strategy3.py (성과와 거래 목록) | python final_strategy3.py shake (규칙의 숫자를 함께 흔든 계좌 200개). 둘을 동시에 돌리면 약 5분
 """
 import sys
@@ -61,10 +62,11 @@ def last(D, j, t):
     return int(D.end[j])
 
 
-def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=0, floor=FLOOR):
+def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=0, floor=FLOOR, leave=None):
     """계좌 하나의 일별 자산(시작 = 1), 거래, 일별 가장 큰 종목의 비중. S: 매수 신호(candidates), H: 보유 종목의 점수(scores).
     skip: 신호를 무작위로 놓칠 확률. warm: 며칠 먼저 사기 시작할지(final_strategy2.account 참고). 
-    sell: "시가"면 다음 날 시가에 먼저 팔고 종가에 산다(비교용). spare: 몇 자리만큼 현금을 남겨, 그날 판 돈을 쓰지 않고 산다(비교용)."""
+    sell: "시가"면 다음 날 시가에 먼저 팔고 종가에 산다(비교용). spare: 몇 자리만큼 현금을 남겨, 그날 판 돈을 쓰지 않고 산다(비교용).
+    leave: 다른 매도 규칙을 시험할 때만 쓴다. 저녁마다 leave(D, t, j, 보유 정보)가 참인 종목을 다음 날 종가에 팔고, 그 자리는 빈자리로 센다."""
     st, sj, sr = S
     a, b = D.day(start) - warm, D.day(end, "right") - 1
     rng = np.random.default_rng(seed)
@@ -73,7 +75,7 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
     C, O = D.aclose, D.aopen
     idx, q, gone = np.empty(0, int), np.empty(0), D.T                   # 보유 종목, 수량, 그 가운데 가장 이른 상장폐지일
     cash, pos, buys, sells, trades = 1., {}, [], {}, []              # sells: 내일 팔 종목 -> (점수, 대신 살 종목)
-    eq, top, held = np.empty(b - a + 1), np.empty(b - a + 1), []
+    eq, top, held, quits = np.empty(b - a + 1), np.empty(b - a + 1), [], []
 
     def close(j, t, price):
         nonlocal cash
@@ -85,6 +87,9 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
         if sell == "시가":
             for j in [j for j in sells if sellable(D, t, j)]:
                 close(j, t, O[t, j])
+        for j in quits:                                                  # leave로 팔기로 한 종목(비교용)
+            if j in pos and np.isfinite(O[t, j]) and not D.pend[t, j] and D.rawclose[t, j] > D.base[t, j] * (1 - D.lim[t] + .005):
+                close(j, t, C[t, j])
         have = cash                                                      # 오늘 판 돈을 쓰기 전의 현금
         for j, rank, amt, out in buys:                                   # 마감: 전날 고른 종목을 산다
             if j in pos or not np.isfinite(O[t, j]):                     # 거래정지
@@ -121,16 +126,17 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
         if gone <= t < D.T - 1:
             for j in [j for j, p in pos.items() if p["end"] <= t]:        # 상장폐지: 마지막 종가로 청산
                 close(j, t, C[t, j])
+        quits = [j for j, p in pos.items() if leave(D, t, j, p)] if leave else []
         i = [k for k in heard[day[t - a]:day[t - a + 1]].tolist() if sj[k] not in pos]
         if not i:
             buys = []
             continue
         live = [j for j, o in zip(idx.tolist(), np.isfinite(O[t, idx])) if j in pos and o]   # 오늘 거래된 보유 종목
-        free = max(slots - len(pos) + sum(j in sells for j in live), 0)
+        free = max(slots - len(pos) + sum(j in sells or j in quits for j in live), 0)
         i = np.array(i, int)[np.argsort(-sr[i] if not np.isnan(sr[i]).any() else rng.random(len(i)), kind="stable")]
         pick = [(k, None) for k in i[:free]]
         if swap is not None and len(i) > free:                           # 남은 신호 종목과 약한 보유 종목을 차례로 견준다
-            weak = sorted((h, j) for h, j in zip(H[t, live], live) if j not in sells and h == h)
+            weak = sorted((h, j) for h, j in zip(H[t, live], live) if j not in sells and j not in quits and h == h)
             for k, (h, j) in zip(i[free:], weak):
                 if not sr[k] > h + swap:
                     break

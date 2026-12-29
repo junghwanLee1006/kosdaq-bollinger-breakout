@@ -1,4 +1,4 @@
-"""확정 전략 설명서(final2_doc.html)에 들어갈 숫자를 계산한다. 인자: rules 작업수 | shake 작업수 | signals | accounts 작업수.
+"""2차 버전 설명서(final2_doc.html)에 들어갈 숫자를 계산한다. 인자: rules 작업수 | shake 작업수 | signals | accounts 작업수.
 rules: 규칙을 하나씩 바꿨을 때의 계좌 성과 -> results_final2_rules.csv, signals: 신호 단위의 초과수익, accounts: 계좌 추이와 거래의 성격 -> cache/final2_doc_*.json"""
 import json
 import sys
