@@ -15,6 +15,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
+from build_cache import RESULTS
 from engine import Data, Exit, all_trades, portfolio, stats, trade_stats
 
 K, MAX_GAP, MAX_TURNOVER, HOLD, SLOTS = 1.65, .27, .043, 40, 20
@@ -71,7 +72,7 @@ if __name__ == "__main__":
     iy.index = iy.index.year
     print(pd.DataFrame({"전략": r[(r.설정 == "확정") & (r.기간 == "전체")].yearly.iloc[0], "코스닥": iy}).loc[2011:].T.round(1).to_string())
     print("코스닥 지수", {p: {k: round(float(v), 1) for k, v in stats(x_).items()} for p, P in PERIODS.items() for x_ in [D.index["KOSDAQ"].loc[P[0]:P[1]]]})
-    r.drop(columns="yearly").to_csv("results_final.csv", index=False, encoding="utf-8-sig")
+    r.drop(columns="yearly").to_csv(RESULTS / "results_final.csv", index=False, encoding="utf-8-sig")
     t = trade_list(D)
-    t.to_csv("final_trades.csv", index=False, encoding="utf-8-sig")
+    t.to_csv(RESULTS / "final_trades.csv", index=False, encoding="utf-8-sig")
     print("거래 목록", len(t), "건, 보유중", (t.매도일 == "보유중").sum())

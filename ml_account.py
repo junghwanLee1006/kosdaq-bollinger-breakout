@@ -6,7 +6,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from build_cache import CACHE
+from build_cache import CACHE, TRIALS
 from engine import COMMISSION
 from exit_search import met
 from short_lib import Short
@@ -96,7 +96,7 @@ if __name__ == "__main__":
     todo += [("상위30% 10억+", dict(sell=.7, lo=1e9)), ("상위30% 50억+", dict(sell=.7, lo=5e9)), ("상위30% 16.5억-", dict(sell=.7, hi=1.65e9)), ("상위30% 코스피", dict(sell=.7, market="KOSPI")), ("상위30% 코스닥", dict(sell=.7, market="KOSDAQ")), ("상위30% 슬립0.5%", dict(sell=.7, slip=.005)), ("상위30% 40종목", dict(sell=.7, names=40))]
     with ProcessPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 8, initializer=init, initargs=(hs,)) as ex:
         r = pd.DataFrame(ex.map(job, todo))
-    r.drop(columns="year").round(3).to_csv(f"results_ml_{'_'.join(map(str, hs))}.csv", index=False, encoding="utf-8-sig"); print("모델", hs); print(r.drop(columns="year").round(2).to_string(index=False)); print(r.year[4])
+    r.drop(columns="year").round(3).to_csv(TRIALS / f"results_ml_{'_'.join(map(str, hs))}.csv", index=False, encoding="utf-8-sig"); print("모델", hs); print(r.drop(columns="year").round(2).to_string(index=False)); print(r.year[4])
     D = Short().D
     for m in ("KOSPI", "KOSDAQ"):
         x = D.index[m].ffill(); print(m, {n: round(((x.iloc[z - 1] / x.iloc[i]) ** (245 / (z - i)) - 1) * 100, 1) for n, i, z in (("2013-18", D.day("2013-01-10"), D.day("2019-01-01")), ("2019-26", D.day("2019-01-01") - 1, D.T), ("전체", D.day("2013-01-10"), D.T))})

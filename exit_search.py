@@ -7,6 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
+from build_cache import CACHE, TRIALS
 from engine import Data
 from exit_engine import Trades
 from final_strategy import MAX_GAP, MAX_TURNOVER, MIN_PRICE, MIN_VALUE, signal
@@ -96,6 +97,6 @@ if __name__ == "__main__":
     r["stop"] = [any(q.get(k) is not None for k in ("sl", "vsl", "lo")) for q in r.rule]
     for c, o in (("smooth", "IS_Sharpe"), ("OOS_smooth", "OOS_Sharpe")):
         r[c] = [r[r.stop & (r.family == a.family) & (abs(r.x - a.x) <= 1) & (abs(r.y - a.y) <= 1)][o].mean() if a.stop else np.nan for a in r.itertuples()]
-    r.drop(columns="curve").to_pickle(f"cache/exit_search{TAG}.pkl")
-    np.save(f"cache/exit_curves{TAG}.npy", np.stack(r.curve))
-    r.drop(columns=["curve", "rule"]).round(4).to_csv(f"results_exit_search{TAG}.csv", index=False, encoding="utf-8-sig")
+    r.drop(columns="curve").to_pickle(CACHE / f"exit_search{TAG}.pkl")
+    np.save(CACHE / f"exit_curves{TAG}.npy", np.stack(r.curve))
+    r.drop(columns=["curve", "rule"]).round(4).to_csv(TRIALS / f"results_exit_search{TAG}.csv", index=False, encoding="utf-8-sig")

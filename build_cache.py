@@ -9,7 +9,8 @@ from pathlib import Path
 import pandas as pd
 
 DATA = Path(os.environ.get("KRX_DATA_DIR", Path.home() / "Documents/project/quant-krx-data/data"))
-CACHE = Path(__file__).resolve().parent / "cache"
+ROOT = Path(__file__).resolve().parent
+CACHE, RESULTS, TRIALS = ROOT / "cache", ROOT / "results", ROOT / "research" / "results"     # 계산 중간 파일, 확정 전략의 결과, 실험 결과
 COLS = ("trade_date,market,ticker,name,open,high,low,close,change_krw,return_pct,"
         "volume,trading_value_krw,market_cap_krw,listed_shares")
 

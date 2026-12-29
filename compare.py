@@ -1,6 +1,6 @@
 """새 아이디어를 3차 버전과 비교하는 공용 코드. 아이디어 파일(예: idea_example.py)에 바뀌는 규칙만 적는다.
   python compare.py idea_example            빠른 비교(계좌 60개, 아이디어 4개에 약 30초): 기간별 수익률과 하락, 판정
-  python compare.py idea_example full 이름  자세한 검사(계좌 200개, 아이디어 하나에 약 1분, 이름을 빼면 전부): 크게 번 종목을 뺀 결과, 우연일 확률, 연도별 수익률. results_<파일 이름>.csv에 저장
+  python compare.py idea_example full 이름  자세한 검사(계좌 200개, 아이디어 하나에 약 1분, 이름을 빼면 전부): 크게 번 종목을 뺀 결과, 우연일 확률, 연도별 수익률. research/results에 저장
 두 비교 모두 규칙의 숫자를 조금씩 흔든 계좌(final_strategy3.py shake와 같은 숫자)를 쓰고, 같은 번호의 3차 계좌와 짝지어 견준다. 기간은 2026-12-07까지로 고정이라 그 뒤의 자료는 쓰지 않는다.
 
 아이디어 파일에는 IDEAS = {이름: dict(바꿀 것)}을 둔다. 적지 않은 것은 3차 그대로다. 함수는 모두 그날 종가까지의 자료만 써야 한다.
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 import final_strategy3 as F
-from build_cache import CACHE
+from build_cache import CACHE, TRIALS
 from engine import stats
 from final2_doc_data import band, boot, model, stop, take, trail                          # 매도 함수는 아이디어 파일에서 가져다 쓴다
 from final_strategy import MIN_PRICE, MIN_VALUE
@@ -113,7 +113,7 @@ def main(module, full=False, only=None):
         i = D.dates[D.day(F.PERIODS["전체"][0]):D.day(F.PERIODS["전체"][1], "right")]; E = {x: np.vstack(c) for x, c in E.items()}; m = {x: np.log(pd.Series(c.mean(0), i).resample("ME").last()).diff().dropna() for x, c in E.items()}
         print("\n3차보다 실제로는 낫지 않을 확률(%)"); print(pd.DataFrame({x: {y + "년부터": boot((m[x] - m[BASE])[y:])[3] * 100 for y in ("2013", "2019", "2022")} for x in names}).T.round(0).astype(int).to_string())
         f = lambda e: (lambda y: (y / y.shift(1).fillna(e.iloc[0]) - 1) * 100)(e.resample("YE").last()); y = pd.DataFrame({x: f(pd.DataFrame(c.T, i)).mean(axis=1) for x, c in E.items()} | {b: f(D.index[a].ffill().reindex(i)) for a, b in (("KOSDAQ", "코스닥"), ("KOSPI", "코스피"))}); y.index = y.index.year; print("\n연도별 수익률"); print(y.round(1).to_string())
-        pd.concat([o, q]).to_csv(f"results_{module}.csv", encoding="utf-8-sig"); y.round(2).to_csv(f"results_{module}_years.csv", encoding="utf-8-sig")
+        pd.concat([o, q]).to_csv(TRIALS / f"results_{module}.csv", encoding="utf-8-sig"); y.round(2).to_csv(TRIALS / f"results_{module}_years.csv", encoding="utf-8-sig")
     finally:
         _G.clear(); [f.unlink(missing_ok=True) for f in CACHE.glob(f"compare_tmp{os.getpid()}_*.npy")]
 

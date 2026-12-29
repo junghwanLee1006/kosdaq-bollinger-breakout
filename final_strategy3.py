@@ -19,7 +19,7 @@
 매도: 바꿀 때만 판다. 보유 일수, 손절, 익절 기준은 없다.
 비중: 10종목, 살 때 계좌의 10%. 산 뒤에는 비중을 다시 맞추지 않는다.
 
-설명서: final3_doc.html
+설명서: docs/final3_tech_doc.html
 실행: python final_strategy3.py (성과와 거래 목록) | python final_strategy3.py shake (규칙의 숫자를 함께 흔든 계좌 200개). 둘을 동시에 돌리면 약 5분
 """
 import sys
@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 import final_strategy2 as V2
-from build_cache import CACHE
+from build_cache import CACHE, RESULTS
 from engine import COMMISSION, Data, sellable, stats, trade_stats
 from final_strategy import SLIP
 from final_strategy2 import GAP, PERIODS, SEEDS, candidates, spread
@@ -199,12 +199,12 @@ def main():
     g = r.groupby(["설정", "기간"], sort=False)
     t = g[["연수익", "최대하락", "변동성", "샤프", "거래", "주당매수", "보유일", "승률", "평균", "손익비", "최대비중"]].mean().assign(하위10=g.연수익.quantile(.1), 상위10=g.연수익.quantile(.9), 계좌수=g.size())
     t = t.reindex([(n, p) for n in ["2차", "3차", "3차, 신호를 놓치지 않은 계좌", *near] for p in PERIODS if (n, p) in t.index])
-    t.round(3).to_csv("results_final3.csv", encoding="utf-8-sig"); print(t.round(2).to_string())
+    t.round(3).to_csv(RESULTS / "results_final3.csv", encoding="utf-8-sig"); print(t.round(2).to_string())
     y = r[r.기간 == "전체"].groupby("설정")[[c for c in r.columns if isinstance(c, int)]].mean().T[["2차", "3차"]]
     for m in ("KOSDAQ", "KOSPI"):
         x = D.index[m].resample("YE").last(); x = (x / x.shift(1) - 1) * 100; x.index = x.index.year; y[m] = x
-    y.index.name = "연도"; y.round(2).to_csv("results_final3_years.csv", encoding="utf-8-sig"); print(y.round(1).to_string())
-    l = trade_list(D, S, H); l.to_csv("final3_trades.csv", index=False, encoding="utf-8-sig"); print("거래 목록", len(l), "건, 보유중", (l.매도일 == "보유중").sum())
+    y.index.name = "연도"; y.round(2).to_csv(RESULTS / "results_final3_years.csv", encoding="utf-8-sig"); print(y.round(1).to_string())
+    l = trade_list(D, S, H); l.to_csv(RESULTS / "final3_trades.csv", index=False, encoding="utf-8-sig"); print("거래 목록", len(l), "건, 보유중", (l.매도일 == "보유중").sum())
 
 
 def shake_job(k):
@@ -228,7 +228,7 @@ def shake():
     with ProcessPoolExecutor(WORKERS, initializer=init, initargs=(candidates(D), "shake", (3, 5, 10))) as ex:
         r = pd.DataFrame([x for o in ex.map(shake_job, range(SEEDS)) for x in o]).rename(columns=dict(CAGR="연수익", MDD="최대하락", Sharpe="샤프"))
     w = r.pivot_table(index="계좌", columns=["설정", "기간"], values="연수익"); t = r.groupby(["설정", "기간"], sort=False)[["연수익", "최대하락", "샤프", "주당매수", "보유일", "최대비중"]].mean(); t["하위10"], t["상위10"] = (r.groupby(["설정", "기간"], sort=False).연수익.quantile(x) for x in (.1, .9)); t = t.reindex([(n, p) for n in dict.fromkeys(r.설정) for p in PERIODS])
-    t["2차보다 나은 비율"] = [float((w[k] > w["2차", k[1]]).mean() * 100) for k in t.index]; t.round(3).to_csv("results_final3_shake.csv", encoding="utf-8-sig"); print(t.round(1).to_string())
+    t["2차보다 나은 비율"] = [float((w[k] > w["2차", k[1]]).mean() * 100) for k in t.index]; t.round(3).to_csv(RESULTS / "results_final3_shake.csv", encoding="utf-8-sig"); print(t.round(1).to_string())
 
 
 if __name__ == "__main__":
