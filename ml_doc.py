@@ -119,7 +119,7 @@ BODY = """
 <h3>설정값</h3>
 <p>‘확정’은 정해진 값이고, ‘권장’은 백테스트를 근거로 제안하는 값이라 바꿀 수 있다.</p>
 ⟦SET⟧
-<p class="note">같은 폴더에 있는 코스닥 돌파 전략(<code>final_strategy3.py</code>)은 별개의 전략이다. 그 전략은 이 모델의 순위를 살 종목의 순서와 바꿀 종목을 정하는 데 쓴다. 바로 앞 버전은 <a href="final2_doc.html" style="color:var(--acc)">코스닥 250일 돌파 전략 설명서</a>에서 다룬다.</p>
+<p class="note">같은 폴더에 있는 코스닥 돌파 전략(<code>final_strategy3.py</code>)은 별개의 전략이다. 그 전략은 이 모델의 순위를 살 종목의 순서와 바꿀 종목을 정하는 데 쓴다. 자세한 내용은 <a href="final3_doc.html" style="color:var(--acc)">코스닥 250일 돌파 전략 설명서(3차)</a>에서 다룬다.</p>
 </section>
 
 <section>⟦h2("처리 흐름")⟧
