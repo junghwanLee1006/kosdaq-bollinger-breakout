@@ -62,10 +62,11 @@ def last(D, j, t):
     return int(D.end[j])
 
 
-def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=0, floor=FLOOR, leave=None):
+def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=0, floor=FLOOR, leave=None, early=0.):
     """계좌 하나의 일별 자산(시작 = 1), 거래, 일별 가장 큰 종목의 비중. S: 매수 신호(candidates), H: 보유 종목의 점수(scores).
     skip: 신호를 무작위로 놓칠 확률. warm: 며칠 먼저 사기 시작할지(final_strategy2.account 참고). 
     sell: "시가"면 다음 날 시가에 먼저 팔고 종가에 산다(비교용). spare: 몇 자리만큼 현금을 남겨, 그날 판 돈을 쓰지 않고 산다(비교용).
+    early: 마감 동시호가 직전에 팔아서 종가보다 불리하게 받는 비율(비교용).
     leave: 다른 매도 규칙을 시험할 때만 쓴다. 저녁마다 leave(D, t, j, 보유 정보)가 참인 종목을 다음 날 종가에 팔고, 그 자리는 빈자리로 센다."""
     st, sj, sr = S
     a, b = D.day(start) - warm, D.day(end, "right") - 1
@@ -79,7 +80,7 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
 
     def close(j, t, price):
         nonlocal cash
-        p, px = pos.pop(j), price * (1 - slip) * (1 - COMMISSION - D.tax[t])
+        p, px = pos.pop(j), price * (1 - slip - early) * (1 - COMMISSION - D.tax[t])
         cash += p["q"] * px
         trades.append((j, p["t"] - 1, p["t"], t, p["px"], px, p["rank"], *sells.pop(j, (np.nan, -1)), True))
 
@@ -102,7 +103,7 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
             if both:                                                     # 바꿀 종목을 판 돈까지 쓴다. 못 팔면 교체를 취소한다
                 if not np.isfinite(O[t, out]) or D.pend[t, out] or D.rawclose[t, out] <= D.base[t, out] * (1 - D.lim[t] + .005):
                     continue
-                money += pos[out]["q"] * C[t, out] * (1 - slip) * (1 - COMMISSION - D.tax[t])
+                money += pos[out]["q"] * C[t, out] * (1 - slip - early) * (1 - COMMISSION - D.tax[t])
             elif len(pos) >= slots:
                 continue
             if spare:
