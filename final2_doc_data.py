@@ -1,5 +1,5 @@
-"""2차 버전 설명서(final2_doc.html)에 들어갈 숫자를 계산한다. 인자: rules 작업수 | shake 작업수 | signals | accounts 작업수.
-rules: 규칙을 하나씩 바꿨을 때의 계좌 성과 -> results_final2_rules.csv, signals: 신호 단위의 초과수익, accounts: 계좌 추이와 거래의 성격 -> cache/final2_doc_*.json"""
+"""2차 버전의 규칙을 하나씩 바꾸거나 흔들어 본 결과를 계산한다. 규칙을 바꾸는 함수는 final_strategy3.py와 compare.py도 가져다 쓴다. 인자: rules 작업수 | shake 작업수 | signals | accounts 작업수.
+rules: 규칙을 하나씩 바꿨을 때의 계좌 성과 -> results/results_final2_rules.csv, signals: 신호 단위의 초과수익, accounts: 계좌 추이와 거래의 성격 -> cache/final2_doc_*.json"""
 import json
 import sys
 import warnings
@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 import final_strategy2 as F
-from build_cache import CACHE
+from build_cache import CACHE, RESULTS
 from engine import sellable, stats
 from final_strategy import HOLD, K, MAX_GAP, MAX_TURNOVER, MIN_PRICE, MIN_VALUE, SLOTS
 from ml_account import ranks
@@ -69,7 +69,7 @@ def model(D): return ranks([np.load(CACHE / f"ml_score_{h}.npy") for h in (5, 10
 def rules(workers):
     J = sorted(((k, n, p, range(s, s + 20), kw) for k, n, kw in variants() for p in P3 for s in range(0, F.SEEDS, 20)), key=lambda a: str(a[4].get("S", "")))
     with ProcessPoolExecutor(workers, initializer=init, initargs=(model(F.Data()),)) as ex: d = pd.DataFrame([x for o in ex.map(job, J) for x in o], columns=["종류", "규칙", "기간", "연수익", "최대하락", "샤프", "주당매수", "승률", "거래평균"])
-    g = d.groupby(["종류", "규칙", "기간"]).mean().reindex([(k, n, p) for k, n, _ in variants() for p in P3]); g.round(3).to_csv("results_final2_rules.csv", encoding="utf-8-sig"); print(g[["연수익", "최대하락", "주당매수"]].unstack("기간").reindex(pd.MultiIndex.from_tuples([(k, n) for k, n, _ in variants()])).round(1).to_string())
+    g = d.groupby(["종류", "규칙", "기간"]).mean().reindex([(k, n, p) for k, n, _ in variants() for p in P3]); g.round(3).to_csv(RESULTS / "results_final2_rules.csv", encoding="utf-8-sig"); print(g[["연수익", "최대하락", "주당매수"]].unstack("기간").reindex(pd.MultiIndex.from_tuples([(k, n) for k, n, _ in variants()])).round(1).to_string())
 
 
 def shake_job(k):
@@ -83,7 +83,7 @@ def shake_job(k):
 def shake(workers):
     """확정한 숫자가 우연히 잘 맞은 것인지 보려고, 숫자를 가까운 값으로 흔든 계좌 200개를 돌린다."""
     with ProcessPoolExecutor(workers, initializer=init, initargs=(model(F.Data()),)) as ex: d = pd.DataFrame([x for o in ex.map(shake_job, range(F.SEEDS)) for x in o], columns=["규칙", "기간", "계좌", "연수익", "최대하락", "샤프"])
-    w = d.pivot_table(index="계좌", columns=["규칙", "기간"], values="연수익"); r = d.groupby(["규칙", "기간"], sort=False)[["연수익", "최대하락", "샤프"]].mean(); r["1차보다 나은 비율"] = [float((w[k] > w["1차", k[1]]).mean() * 100) for k in r.index]; r["2차가 더 나은 비율"] = [float((w["2차", k[1]] > w[k]).mean() * 100) for k in r.index]; r.round(3).to_csv("results_final2_shake.csv", encoding="utf-8-sig"); print(r.round(1).to_string())
+    w = d.pivot_table(index="계좌", columns=["규칙", "기간"], values="연수익"); r = d.groupby(["규칙", "기간"], sort=False)[["연수익", "최대하락", "샤프"]].mean(); r["1차보다 나은 비율"] = [float((w[k] > w["1차", k[1]]).mean() * 100) for k in r.index]; r["2차가 더 나은 비율"] = [float((w["2차", k[1]] > w[k]).mean() * 100) for k in r.index]; r.round(3).to_csv(RESULTS / "results_final2_shake.csv", encoding="utf-8-sig"); print(r.round(1).to_string())
 
 
 # 신호 단위 ------------------------------------------------------------------------------------------------------------

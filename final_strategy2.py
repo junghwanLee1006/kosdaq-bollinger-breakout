@@ -22,7 +22,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from build_cache import CACHE
+from build_cache import CACHE, RESULTS
 from engine import COMMISSION, Data, buyable, sellable, stats, trade_stats
 from final_strategy import HOLD, SLIP, SLOTS, signal
 from ml_account import ranks
@@ -141,10 +141,10 @@ if __name__ == "__main__":
     g = r.groupby(["설정", "기간"], sort=False)
     t = g[["연수익", "최대하락", "변동성", "샤프", "거래", "승률", "평균", "손익비"]].mean().assign(하위10=g.연수익.quantile(.1), 상위10=g.연수익.quantile(.9), 계좌수=g.size())
     t = t.reindex([(n, p) for n in [*main, "2차, 신호를 놓치지 않은 계좌", *near] for p in PERIODS if (n, p) in t.index])
-    t.round(3).to_csv("results_final2.csv", encoding="utf-8-sig"); print(t.round(2).to_string())
+    t.round(3).to_csv(RESULTS / "results_final2.csv", encoding="utf-8-sig"); print(t.round(2).to_string())
     y = r[r.기간 == "전체"].groupby("설정")[[c for c in r.columns if isinstance(c, int)]].mean().T[[*main]]
     for m in ("KOSDAQ", "KOSPI"):
         x = D.index[m].resample("YE").last(); x = (x / x.shift(1) - 1) * 100; x.index = x.index.year; y[m] = x
-    y.index.name = "연도"; y.round(2).to_csv("results_final2_years.csv", encoding="utf-8-sig"); print(y.round(1).to_string())
+    y.index.name = "연도"; y.round(2).to_csv(RESULTS / "results_final2_years.csv", encoding="utf-8-sig"); print(y.round(1).to_string())
     print("지수", {p: {m: {k: round(float(v), 1) for k, v in stats(D.index[m].loc[P[0]:P[1]]).items()} for m in ("KOSDAQ", "KOSPI")} for p, P in PERIODS.items()})
-    l = trade_list(D, S); l.to_csv("final2_trades.csv", index=False, encoding="utf-8-sig"); print("거래 목록", len(l), "건, 보유중", (l.매도일 == "보유중").sum())
+    l = trade_list(D, S); l.to_csv(RESULTS / "final2_trades.csv", index=False, encoding="utf-8-sig"); print("거래 목록", len(l), "건, 보유중", (l.매도일 == "보유중").sum())
