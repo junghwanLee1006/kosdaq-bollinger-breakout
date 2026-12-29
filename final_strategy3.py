@@ -1,10 +1,10 @@
 """확정 후보 3차 버전 (2026-12-29, 코스닥 전용). 확정 전략은 아직 2차(final_strategy2.py)다.
 
-매수는 2차와 같다. 매도만 바꿔서, 며칠이 지나면 파는 대신 더 나은 종목이 나왔을 때 가장 약한 종목과 바꾼다.
+2차와 다른 점은 두 가지다. 며칠이 지나면 파는 대신 더 나은 종목이 나왔을 때 가장 약한 종목과 바꾸고, 신호일 종가가 1,000원 이상인 종목만 산다(2차는 500원).
 
 점수: 모델 순위(5·10·20일 예측, 모델 6개 평균)를 0~1로 나타낸 값. 1이 가장 좋다. 보유 종목은 최근 5일 평균을 쓴다.
-      모델은 20일 평균 거래대금 3억 원 이상, 종가 1,000원 이상인 종목만 매긴다. 산 뒤에 거래대금이 줄어 점수가 없어지면 중간(0.5)으로 둔다.
-신호일 저녁: 2차와 같은 매수 신호가 나온 종목을 점수가 높은 순으로 세운다.
+      모델은 20일 평균 거래대금 3억 원 이상, 종가 1,000원 이상인 종목만 매긴다. 산 뒤에 거래대금이 줄거나 1,000원 아래로 내려가 점수가 없어지면 중간(0.5)으로 둔다.
+신호일 저녁: 2차와 같은 매수 신호가 나온 1,000원 이상 종목을 점수가 높은 순으로 세운다.
   1) 빈자리가 있으면 위에서부터 빈자리 수만큼 고른다.
   2) 빈자리가 없으면, 남은 신호 종목의 점수가 가장 약한 보유 종목보다 0.2 이상 높을 때 그 둘을 바꾸기로 한다. 여러 개면 다음 신호 종목과 그다음 약한 종목을 차례로 견준다.
   거래정지 중인 종목은 점수가 없고 팔 수도 없으므로, 바꿀 대상에서 빼고 빈자리로도 세지 않는다.
@@ -16,7 +16,7 @@
 매도: 바꿀 때만 판다. 보유 일수, 손절, 익절 기준은 없다.
 비중: 20종목, 살 때 계좌의 5%. 산 뒤에는 비중을 다시 맞추지 않는다.
 
-실행: python final_strategy3.py (성과와 거래 목록) | python final_strategy3.py shake (규칙의 숫자를 함께 흔든 계좌 200개). 둘을 동시에 돌리면 약 7분
+실행: python final_strategy3.py (성과와 거래 목록) | python final_strategy3.py shake (규칙의 숫자를 함께 흔든 계좌 200개). 둘을 동시에 돌리면 약 6분
 """
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -31,7 +31,7 @@ from final_strategy import HOLD, SLIP, SLOTS
 from final_strategy2 import GAP, PERIODS, SEEDS, candidates, spread
 from ml_account import ranks
 
-SWAP, SMOOTH = .2, 5                                                # 갈아타는 점수 차이, 보유 종목의 점수를 평균 내는 거래일
+SWAP, SMOOTH, FLOOR = .2, 5, 1000                                   # 갈아타는 점수 차이, 보유 종목의 점수를 평균 내는 거래일, 살 수 있는 최소 주가(신호일 종가, 원)
 COLS = ["j", "t_sig", "t_in", "t_out", "px_in", "px_out", "rank", "score", "new", "closed"]
 WORKERS = 7                                                         # 두 가지를 동시에 돌려도 되는 만큼
 _G = {}
@@ -45,18 +45,31 @@ def scores(D, days=SMOOTH, blank=.5):
     return pd.DataFrame(R).rolling(days, min_periods=1).mean().to_numpy(np.float32)
 
 
-def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=0):
+def last(D, j, t):
+    """t일에 산 종목 j의 종가가 끊기기 전 마지막 날. 상장폐지 종목은 그날 종가로 청산한다."""
+    if not hasattr(D, "end"):
+        ok = np.isfinite(D.aclose); n = ok.sum(0)
+        D.end = np.where(n > 0, D.T - 1 - ok[::-1].argmax(0), -1)
+        D.hole = n != np.where(n > 0, D.end - ok.argmax(0) + 1, 0)       # 중간에 종가가 끊겼다가 다시 나오는 종목
+    if D.hole[j]:
+        gap = np.flatnonzero(~np.isfinite(D.aclose[t:, j]))
+        return t + int(gap[0]) - 1 if len(gap) else D.T - 1
+    return int(D.end[j])
+
+
+def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=0, floor=FLOOR):
     """계좌 하나의 일별 자산(시작 = 1), 거래, 일별 가장 큰 종목의 비중. S: 매수 신호(candidates), H: 보유 종목의 점수(scores).
     skip: 신호를 무작위로 놓칠 확률. warm: 며칠 먼저 사기 시작할지(final_strategy2.account 참고). 
     sell: "시가"면 다음 날 시가에 먼저 팔고 종가에 산다(비교용). spare: 몇 자리만큼 현금을 남겨, 그날 판 돈을 쓰지 않고 산다(비교용)."""
     st, sj, sr = S
     a, b = D.day(start) - warm, D.day(end, "right") - 1
     rng = np.random.default_rng(seed)
-    heard = np.flatnonzero(rng.random(len(st)) >= skip)
+    heard = np.flatnonzero((rng.random(len(st)) >= skip) & (D.rawclose[st, sj] >= floor))
     day = np.searchsorted(st[heard], np.arange(a, b + 2))               # 날마다 들은 신호가 heard의 어디부터 어디까지인지
     C, O = D.aclose, D.aopen
+    idx, q, gone = np.empty(0, int), np.empty(0), D.T                   # 보유 종목, 수량, 그 가운데 가장 이른 상장폐지일
     cash, pos, buys, sells, trades = 1., {}, [], {}, []              # sells: 내일 팔 종목 -> (점수, 대신 살 종목)
-    eq, top = np.empty(b - a + 1), np.empty(b - a + 1)
+    eq, top, held = np.empty(b - a + 1), np.empty(b - a + 1), []
 
     def close(j, t, price):
         nonlocal cash
@@ -91,24 +104,29 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
                 close(out, t, C[t, out])
             amt = min(amt, money)
             px = C[t, j] * (1 + slip) * (1 + COMMISSION)
-            pos[j] = dict(q=amt / px, px=px, t=t, rank=rank)
+            pos[j] = dict(q=amt / px, px=px, t=t, rank=rank, end=last(D, j, t))
             cash -= amt; have -= amt
         if sell == "종가":                                               # 취소된 교체는 저녁에 다시 판단한다
             sells.clear()
-        idx = np.fromiter(pos, int, len(pos))                            # 저녁: 평가한다
-        v = np.array([p["q"] for p in pos.values()]) * C[t, idx]
+        if len(pos) != len(idx) or list(pos) != held:                    # 보유 종목이 바뀐 날에만 다시 만든다
+            held, idx = list(pos), np.fromiter(pos, int, len(pos))
+            q, gone = np.array([p["q"] for p in pos.values()]), min((p["end"] for p in pos.values()), default=D.T)
+        v = q * C[t, idx]                                                # 저녁: 평가한다
         val = cash + v.sum()
         eq[t - a], top[t - a] = val, v.max(initial=0.) / val
-        if t < D.T - 1:
-            for j in idx[~np.isfinite(C[t + 1, idx])].tolist():          # 상장폐지: 마지막 종가로 청산
+        if gone <= t < D.T - 1:
+            for j in [j for j, p in pos.items() if p["end"] <= t]:        # 상장폐지: 마지막 종가로 청산
                 close(j, t, C[t, j])
+        i = [k for k in heard[day[t - a]:day[t - a + 1]].tolist() if sj[k] not in pos]
+        if not i:
+            buys = []
+            continue
         live = [j for j, o in zip(idx.tolist(), np.isfinite(O[t, idx])) if j in pos and o]   # 오늘 거래된 보유 종목
         free = max(slots - len(pos) + sum(j in sells for j in live), 0)
-        i = [k for k in heard[day[t - a]:day[t - a + 1]].tolist() if sj[k] not in pos]
-        i = np.array(i, int)[np.argsort(-sr[i] if not np.isnan(sr[i]).any() else rng.random(len(i)), kind="stable")] if i else i
+        i = np.array(i, int)[np.argsort(-sr[i] if not np.isnan(sr[i]).any() else rng.random(len(i)), kind="stable")]
         pick = [(k, None) for k in i[:free]]
         if swap is not None and len(i) > free:                           # 남은 신호 종목과 약한 보유 종목을 차례로 견준다
-            weak = sorted((H[t, j], j) for j in live if j not in sells and np.isfinite(H[t, j]))
+            weak = sorted((h, j) for h, j in zip(H[t, live], live) if j not in sells and h == h)
             for k, (h, j) in zip(i[free:], weak):
                 if not sr[k] > h + swap:
                     break
@@ -160,7 +178,7 @@ def main():
     for n, x in kinds.items(): np.save(CACHE / f"final3_main_{n}.npy", scores(D, *x))
     H = np.load(CACHE / f"final3_main_{SMOOTH}.npy")
     near = {"점수 차이 0": dict(swap=0), "점수 차이 0.1": dict(swap=.1), "점수 차이 0.3": dict(swap=.3), "점수 하루치": dict(score=1), "점수 3일 평균": dict(score=3), "점수 10일 평균": dict(score=10), "점수 없는 종목은 0점": dict(score="0점"), "점수가 없으면 마지막 점수": dict(score="마지막"), "갭 제외 없음": dict(gap=None),
-            "10종목": dict(slots=10), "15종목": dict(slots=15), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가"), "10종목, 시가 매도": dict(slots=10, sell="시가"), "현금 한 자리 여유": dict(spare=1), "10종목, 현금 한 자리 여유": dict(slots=10, spare=1)}
+            "10종목": dict(slots=10), "15종목": dict(slots=15), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가"), "10종목, 시가 매도": dict(slots=10, sell="시가"), "현금 한 자리 여유": dict(spare=1), "10종목, 현금 한 자리 여유": dict(slots=10, spare=1), "최소 주가 500원": dict(floor=500), "10종목, 최소 주가 500원": dict(slots=10, floor=500), "최소 주가 2,000원": dict(floor=2000), "10종목, 최소 주가 2,000원": dict(slots=10, floor=2000)}
     J = [(n, p, range(s, s + 10), .3, {}) for n in ("2차", "3차") for p in PERIODS for s in range(0, SEEDS, 10)]
     J += [(n, p, range(s, s + 10), .3, kw) for n, kw in near.items() for p in ("2013-18", "2019-26", "2022-26") for s in range(0, SEEDS, 10)]
     J += [("3차, 신호를 놓치지 않은 계좌", p, [0], 0., {}) for p in PERIODS]
@@ -189,8 +207,8 @@ def shake_job(k):
         for n in (20, 10):
             m = "" if n == SLOTS else f", {n}종목"
             o.append(row("2차" + m, p, *V2.account(D, S, *PERIODS[p], hold=h, slots=n, **c)) | dict(계좌=k))
-            for x in ("종가", "시가"):
-                o.append(row("3차" + m + (", 시가 매도" if x == "시가" else ""), p, *account(D, S, _G["H"][d], *PERIODS[p], swap=sw, slots=n, sell=x, **c)) | dict(계좌=k))
+            for x, kw in {"": {}, ", 시가 매도": dict(sell="시가"), ", 최소 주가 500원": dict(floor=500)}.items():
+                o.append(row("3차" + m + x, p, *account(D, S, _G["H"][d], *PERIODS[p], swap=sw, slots=n, **kw, **c)) | dict(계좌=k))
     return o
 
 
