@@ -94,8 +94,10 @@ NAV = "".join(f'<a href="#s{i + 1}">{i + 1}. {t}</a>' for i, t in enumerate(SECT
 
 PART1 = """
 <header><h1>코스닥 250일 돌파 전략 설명서</h1>
-<p class="lead">확정 전략 2차 버전의 규칙과 근거를 설명한다. 무엇을 언제 얼마나 사고파는지, 규칙마다 왜 넣었는지, 과거 자료에서 얼마나 벌고 잃었는지, 그 결과를 어디까지 믿을 수 있는지를 담았다.</p>
+<p class="lead">2차 버전의 규칙과 근거를 설명한다. 무엇을 언제 얼마나 사고파는지, 규칙마다 왜 넣었는지, 과거 자료에서 얼마나 벌고 잃었는지, 그 결과를 어디까지 믿을 수 있는지를 담았다.</p>
 <p class="meta">작성일 2026-12-29 · 가격 자료 2010-01-04 ~ 2026-12-07 · 백테스트 2013-01-10 ~ 2026-12-07 · 단계: 백테스트(실제 매매 기록 없음)</p></header>
+
+<p style="border:1px solid var(--line);border-radius:8px;background:var(--soft);padding:14px 18px;margin-top:24px"><b>이 문서는 2차 버전 설명서다. 확정 전략은 2026-12-29에 3차 버전(<code>final_strategy3.py</code>)으로 바뀌었다.</b> 3차는 매수 신호와 사는 때가 같고 세 가지가 다르다. 40일이 지나면 파는 대신 더 나은 종목이 나왔을 때 가장 약한 종목과 종가에 바꾸고, 20종목이 아니라 10종목을 담고, 주가 1,000원 이상만 산다. 아래 표의 ‘확정’은 2차에서 정한 값이다.</p>
 
 <section>⟦h2("요약")⟧
 <p>코스닥 종목의 가격이 지난 1년 평균보다 뚜렷하게 높은 자리로 처음 올라설 때 사서, 40거래일(약 두 달) 뒤에 파는 전략이다. 하루에 여러 종목이 신호를 내면 머신러닝 모델이 높게 평가한 종목부터 산다. 20종목에 나눠 담고, 중간에 손절이나 익절은 하지 않는다.</p>
@@ -289,11 +291,11 @@ for k in sorted(today, key=lambda k: -rank[k]):
     print(D.tickers[j[k]], D.names[j[k]], f"순위 {rank[k]:.2f}", f"종가 {close:,.0f}원",
           f"시가 {close * 1.03:,.0f}원 넘으면 제외")</code></pre>
 <h3>파일</h3>
-⟦tb(["파일", "역할"], [["<code>final_strategy2.py</code>", "확정 전략(2차). 규칙과 백테스트"], ["<code>final_strategy.py</code>", "1차 버전. 2차가 신호 조건을 여기서 가져다 쓴다"], ["<code>final2_trades.csv</code>", "신호를 하나도 놓치지 않은 계좌의 거래 1,679건"], ["<code>results_final2.csv</code>, <code>results_final2_years.csv</code>", "기간별, 연도별 성과"], ["<code>results_final2_rules.csv</code>, <code>results_final2_shake.csv</code>", "규칙을 하나씩 바꿨을 때(5장, 9장), 숫자를 함께 흔들었을 때(7장)의 성과"], ["<code>engine.py</code>, <code>prep.py</code>, <code>build_cache.py</code>", "시세 읽기, 수정주가, 비용과 체결 규칙"], ["<code>short_ml.py</code>, <code>ml_account.py</code>", "모델 학습과 순위 계산"], ["<code>final2_doc_data.py</code>, <code>final2_doc.py</code>, <code>final2_doc_style.py</code>", "이 문서의 숫자 계산과 문서 만들기"]])⟧
+⟦tb(["파일", "역할"], [["<code>final_strategy3.py</code>", "지금의 확정 전략(3차). 이 문서에서 다루지 않는다"], ["<code>final_strategy2.py</code>", "2차 버전. 규칙과 백테스트"], ["<code>final_strategy.py</code>", "1차 버전. 2차가 신호 조건을 여기서 가져다 쓴다"], ["<code>final2_trades.csv</code>", "신호를 하나도 놓치지 않은 계좌의 거래 1,679건"], ["<code>results_final2.csv</code>, <code>results_final2_years.csv</code>", "기간별, 연도별 성과"], ["<code>results_final2_rules.csv</code>, <code>results_final2_shake.csv</code>", "규칙을 하나씩 바꿨을 때(5장, 9장), 숫자를 함께 흔들었을 때(7장)의 성과"], ["<code>engine.py</code>, <code>prep.py</code>, <code>build_cache.py</code>", "시세 읽기, 수정주가, 비용과 체결 규칙"], ["<code>short_ml.py</code>, <code>ml_account.py</code>", "모델 학습과 순위 계산"], ["<code>final2_doc_data.py</code>, <code>final2_doc.py</code>, <code>final2_doc_style.py</code>", "이 문서의 숫자 계산과 문서 만들기"]])⟧
 </section>
 
 <section>⟦h2("버전 이력")⟧
-⟦tb(["버전", "날짜", "내용"], [["1차", "<span class=nw>2026-12-22</span>", "코스닥 250일 1.65σ 돌파, 이격 27%와 회전율 4.3% 조건, 다음 날 시가 매수, 40일 보유, 20종목. 신호가 많으면 무작위로 고른다"], ["2차(확정)", "<span class=nw>2026-12-29</span>", "신호 조건과 매도는 그대로 두고 세 가지를 바꿨다. 모델 순위가 높은 순으로 고르고, 시가가 3% 넘게 뜬 종목을 빼고, 다음 날 종가에 산다"]])⟧
+⟦tb(["버전", "날짜", "내용"], [["1차", "<span class=nw>2026-12-22</span>", "코스닥 250일 1.65σ 돌파, 이격 27%와 회전율 4.3% 조건, 다음 날 시가 매수, 40일 보유, 20종목. 신호가 많으면 무작위로 고른다"], ["2차(이 문서)", "<span class=nw>2026-12-29</span>", "신호 조건과 매도는 그대로 두고 세 가지를 바꿨다. 모델 순위가 높은 순으로 고르고, 시가가 3% 넘게 뜬 종목을 빼고, 다음 날 종가에 산다"], ["3차(확정)", "<span class=nw>2026-12-29</span>", "날짜를 세지 않는다. 새 신호의 모델 순위가 가장 약한 보유 종목보다 0.2 이상 높으면 다음 날 종가에 바꾼다. 10종목, 주가 1,000원 이상"]])⟧
 <p>2차로 바꾼 뒤 연 수익률은 2013~18년 ⟦p(RS.loc[(V1, "2013-18"), "연수익"])⟧에서 ⟦p(RS.loc[(V2, "2013-18"), "연수익"])⟧로, 2019~26년 ⟦p(RS.loc[(V1, "2019-26"), "연수익"])⟧에서 ⟦p(RS.loc[(V2, "2019-26"), "연수익"])⟧로 올랐다. 2차를 확정할 때 처음 계산한 성과(22.4%, 19.5%, 2022~26년 9.9%)는 모든 계좌가 같은 날 시작한 값이라 시작일의 운이 섞여 있었다. 이 문서부터 시작일을 흩어 다시 잰 값을 쓴다. 매매 규칙은 바뀌지 않았다. 1차 규칙은 <code>final_strategy.py</code>에 그대로 있어서, 이 파일을 실행하면 1차로 돌아갈 수 있다.</p>
 </section>
 
