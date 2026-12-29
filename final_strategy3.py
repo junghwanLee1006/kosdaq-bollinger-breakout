@@ -1,6 +1,9 @@
-"""확정 후보 3차 버전 (2026-12-29, 코스닥 전용). 확정 전략은 아직 2차(final_strategy2.py)다.
+"""확정 전략 3차 버전 (2026-12-29, 코스닥 전용)
 
-2차와 다른 점은 두 가지다. 며칠이 지나면 파는 대신 더 나은 종목이 나왔을 때 가장 약한 종목과 바꾸고, 신호일 종가가 1,000원 이상인 종목만 산다(2차는 500원).
+2차(final_strategy2.py)와 다른 점은 세 가지다.
+  파는 때: 40거래일 뒤 시가 -> 더 나은 종목이 나왔을 때 가장 약한 종목과 종가에 바꾼다
+  종목 수: 20 -> 10
+  최소 주가: 500원 -> 1,000원(신호일 종가)
 
 점수: 모델 순위(5·10·20일 예측, 모델 6개 평균)를 0~1로 나타낸 값. 1이 가장 좋다. 보유 종목은 최근 5일 평균을 쓴다.
       모델은 20일 평균 거래대금 3억 원 이상, 종가 1,000원 이상인 종목만 매긴다. 산 뒤에 거래대금이 줄거나 1,000원 아래로 내려가 점수가 없어지면 중간(0.5)으로 둔다.
@@ -14,9 +17,9 @@
               마감 동시호가는 매도와 매수가 한꺼번에 체결돼 판 돈으로 살 수 없다. 실제로는 동시호가 직전(오후 3시 20분 전)에 팔고 동시호가에 사거나,
               동시호가에 팔고 장 마감 뒤 시간외 종가(오후 3시 40분~4시)에 산다. 앞의 방법은 판 값이 종가와 조금 다르고, 뒤의 방법은 못 살 수 있다. 백테스트는 둘 다 종가로 체결됐다고 본다.
 매도: 바꿀 때만 판다. 보유 일수, 손절, 익절 기준은 없다.
-비중: 20종목, 살 때 계좌의 5%. 산 뒤에는 비중을 다시 맞추지 않는다.
+비중: 10종목, 살 때 계좌의 10%. 산 뒤에는 비중을 다시 맞추지 않는다.
 
-실행: python final_strategy3.py (성과와 거래 목록) | python final_strategy3.py shake (규칙의 숫자를 함께 흔든 계좌 200개). 둘을 동시에 돌리면 약 6분
+실행: python final_strategy3.py (성과와 거래 목록) | python final_strategy3.py shake (규칙의 숫자를 함께 흔든 계좌 200개). 둘을 동시에 돌리면 약 5분
 """
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -27,10 +30,11 @@ import pandas as pd
 import final_strategy2 as V2
 from build_cache import CACHE
 from engine import COMMISSION, Data, sellable, stats, trade_stats
-from final_strategy import HOLD, SLIP, SLOTS
+from final_strategy import SLIP
 from final_strategy2 import GAP, PERIODS, SEEDS, candidates, spread
 from ml_account import ranks
 
+SLOTS = 10
 SWAP, SMOOTH, FLOOR = .2, 5, 1000                                   # 갈아타는 점수 차이, 보유 종목의 점수를 평균 내는 거래일, 살 수 있는 최소 주가(신호일 종가, 원)
 COLS = ["j", "t_sig", "t_in", "t_out", "px_in", "px_out", "rank", "score", "new", "closed"]
 WORKERS = 7                                                         # 두 가지를 동시에 돌려도 되는 만큼
@@ -178,7 +182,7 @@ def main():
     for n, x in kinds.items(): np.save(CACHE / f"final3_main_{n}.npy", scores(D, *x))
     H = np.load(CACHE / f"final3_main_{SMOOTH}.npy")
     near = {"점수 차이 0": dict(swap=0), "점수 차이 0.1": dict(swap=.1), "점수 차이 0.3": dict(swap=.3), "점수 하루치": dict(score=1), "점수 3일 평균": dict(score=3), "점수 10일 평균": dict(score=10), "점수 없는 종목은 0점": dict(score="0점"), "점수가 없으면 마지막 점수": dict(score="마지막"), "갭 제외 없음": dict(gap=None),
-            "10종목": dict(slots=10), "15종목": dict(slots=15), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가"), "10종목, 시가 매도": dict(slots=10, sell="시가"), "현금 한 자리 여유": dict(spare=1), "10종목, 현금 한 자리 여유": dict(slots=10, spare=1), "최소 주가 500원": dict(floor=500), "10종목, 최소 주가 500원": dict(slots=10, floor=500), "최소 주가 2,000원": dict(floor=2000), "10종목, 최소 주가 2,000원": dict(slots=10, floor=2000)}
+            "5종목": dict(slots=5), "15종목": dict(slots=15), "20종목": dict(slots=20), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가"), "현금 한 자리 여유": dict(spare=1), "최소 주가 500원": dict(floor=500), "최소 주가 2,000원": dict(floor=2000)}
     J = [(n, p, range(s, s + 10), .3, {}) for n in ("2차", "3차") for p in PERIODS for s in range(0, SEEDS, 10)]
     J += [(n, p, range(s, s + 10), .3, kw) for n, kw in near.items() for p in ("2013-18", "2019-26", "2022-26") for s in range(0, SEEDS, 10)]
     J += [("3차, 신호를 놓치지 않은 계좌", p, [0], 0., {}) for p in PERIODS]
@@ -204,11 +208,10 @@ def shake_job(k):
     if "R" not in M._G: M._G["R"] = np.load(CACHE / "final3_shake_rank.npy", mmap_mode="r")
     S = M.picks(D, k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); h = int(g.integers(35, 46)); c = dict(gap=g.uniform(.02, .05), skip=.3, seed=k, warm=spread(k, h)); sw, d = g.uniform(.1, .3), int(g.choice([3, 5, 10])); o = []
     for p in PERIODS:
-        for n in (20, 10):
-            m = "" if n == SLOTS else f", {n}종목"
-            o.append(row("2차" + m, p, *V2.account(D, S, *PERIODS[p], hold=h, slots=n, **c)) | dict(계좌=k))
-            for x, kw in {"": {}, ", 시가 매도": dict(sell="시가"), ", 최소 주가 500원": dict(floor=500)}.items():
-                o.append(row("3차" + m + x, p, *account(D, S, _G["H"][d], *PERIODS[p], swap=sw, slots=n, **kw, **c)) | dict(계좌=k))
+        for n, kw in {"2차": {}, "2차, 10종목": dict(slots=10)}.items():
+            o.append(row(n, p, *V2.account(D, S, *PERIODS[p], hold=h, **kw, **c)) | dict(계좌=k))
+        for n, kw in {"3차": {}, "3차, 시가 매도": dict(sell="시가"), "3차, 20종목": dict(slots=20)}.items():
+            o.append(row(n, p, *account(D, S, _G["H"][d], *PERIODS[p], swap=sw, **kw, **c)) | dict(계좌=k))
     return o
 
 
