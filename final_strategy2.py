@@ -33,16 +33,18 @@ _D = _S = None
 
 
 def candidates(D):
-    """신호일, 종목, 모델 순위(1 = 가장 좋음). 모두 신호일 종가까지의 자료로 정해진다."""
+    """신호일, 종목, 모델 순위(1 = 가장 좋음). 모두 신호일 종가까지의 자료로 정해진다. 모델이 아직 없던 2012년까지는 빈 값이고, 그때는 무작위로 고른다."""
     R = ranks([np.load(CACHE / f"ml_score_{h}.npy") for h in (5, 10, 20)], np.load(CACHE / "ml_tj.npy"), D.aclose.shape)
     t, j = np.nonzero(signal(D))
-    return t, j, np.nan_to_num(R[t, j], nan=.5)
+    return t, j, np.where(np.isfinite(R).any(1)[t], np.nan_to_num(R[t, j], nan=.5), np.nan)
 
 
-def account(D, S, start, end, ranked=True, gap=GAP, entry="종가", hold=HOLD, slots=SLOTS, slip=SLIP, skip=0., seed=0):
-    """계좌 하나의 일별 자산(시작 = 1)과 거래. skip: 신호를 무작위로 놓칠 확률(놓치는 신호에 따라 결과가 얼마나 갈리는지 본다)."""
+def account(D, S, start, end, ranked=True, gap=GAP, entry="종가", hold=HOLD, slots=SLOTS, slip=SLIP, skip=0., seed=0, leave=None, warm=0):
+    """계좌 하나의 일별 자산(시작 = 1)과 거래. skip: 신호를 무작위로 놓칠 확률(놓치는 신호에 따라 결과가 얼마나 갈리는지 본다).
+    warm: 며칠 먼저 사기 시작할지. 자리는 며칠 만에 다 차고 그 뒤로 40일마다 한꺼번에 바뀌므로, 모든 계좌가 같은 날 시작하면 그 날짜의 운이 평균에 남는다. 반환은 start부터다.
+    leave: 다른 매도 규칙을 시험할 때만 쓴다. 저녁마다 leave(D, t, j, 보유 정보)가 참이면 다음 날 시가에 판다."""
     st, sj, sr = S
-    a, b = D.day(start), D.day(end, "right") - 1
+    a, b = D.day(start) - warm, D.day(end, "right") - 1
     rng = np.random.default_rng(seed)
     heard = rng.random(len(st)) >= skip
     C, O = D.aclose, D.aopen
@@ -77,18 +79,19 @@ def account(D, S, start, end, ranked=True, gap=GAP, entry="종가", hold=HOLD, s
             val += p["q"] * C[t, j]
             if t < D.T - 1 and not np.isfinite(C[t + 1, j]):             # 상장폐지: 마지막 종가로 청산
                 close(j, t, C[t, j])
-            elif t - p["t"] + 1 >= hold:
+            elif t - p["t"] + 1 >= hold or (leave and leave(D, t, j, p)):
                 sells.add(j)
         eq[t - a] = val
         free = slots - len(pos) + len(sells)
         i = np.arange(*np.searchsorted(st, [t, t + 1]))
         i = i[heard[i]]
         i = i[[j not in pos for j in sj[i]]] if len(i) else i
-        i = i[np.argsort(-sr[i] if ranked else rng.random(len(i)), kind="stable")][:max(free, 0)]
+        i = i[np.argsort(-sr[i] if ranked and not np.isnan(sr[i]).any() else rng.random(len(i)), kind="stable")][:max(free, 0)]
         buys = [(sj[k], sr[k], val / slots) for k in i]
     for j, p in pos.items():
         trades.append((j, p["sig"], p["t"], b, p["px"], C[b, j], p["rank"], False))
-    return pd.Series(eq, D.dates[a:b + 1]), pd.DataFrame(trades, columns=["j", "t_sig", "t_in", "t_out", "px_in", "px_out", "rank", "closed"])
+    r = pd.DataFrame(trades, columns=["j", "t_sig", "t_in", "t_out", "px_in", "px_out", "rank", "closed"])
+    return pd.Series(eq[warm:] / eq[warm], D.dates[a + warm:b + 1]), r[r.t_in >= a + warm].reset_index(drop=True)
 
 
 def init(S):
@@ -96,11 +99,16 @@ def init(S):
     _D, _S = Data(), S
 
 
+def spread(k, hold=HOLD):
+    """k번째 계좌가 며칠 먼저 시작하는지. 계좌 SEEDS개의 시작일을 보유 기간 전체에 고르게 흩는다."""
+    return k * hold // SEEDS
+
+
 def job(a):
     name, per, seeds, skip, kw = a
     out = []
     for k in seeds:
-        e, r = account(_D, _S, *PERIODS[per], skip=skip, seed=k, **kw)
+        e, r = account(_D, _S, *PERIODS[per], skip=skip, seed=k, warm=spread(k, kw.get("hold", HOLD)), **kw)
         y = e.resample("YE").last()
         t = trade_stats(r.px_out / r.px_in - 1, r.t_out - r.t_in + 1)
         out.append(dict(설정=name, 기간=per, **stats(e), 거래=t["n"], 승률=t["win"], 평균=t["avg"], 손익비=t["PF"]) | {i.year: v for i, v in ((y / y.shift(1).fillna(1.) - 1) * 100).items()})
