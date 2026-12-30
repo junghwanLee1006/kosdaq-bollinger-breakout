@@ -1,15 +1,14 @@
 {
- "day": "2026-04-08",
- "total": 99977889,
- "stock": 84806941,
- "cash": 15170948,
- "amount": 9997788,
- "after": 38472484,
+ "day": "2026-03-20",
+ "total": 29932053,
+ "stock": 23873864,
+ "cash": 6058189,
+ "amount": 2993205,
+ "after": 5414178,
  "skip": [],
  "rule": {
   "slots": 9,
   "swap": 20,
-  "gap": 3,
   "dry": 5,
   "low": 40
  },
@@ -17,352 +16,307 @@
   {
    "what": "교체",
    "buy": {
-    "code": "126640",
-    "name": "화신정공",
-    "score": 96,
-    "price": 1527,
-    "shares": 6546,
-    "stop": 1572
+    "code": "065530",
+    "name": "와이어블",
+    "score": 99,
+    "price": 1445,
+    "shares": 2071
    },
    "sell": {
-    "code": "290560",
-    "name": "파라택시스이더리움",
-    "score": 53,
-    "price": 1888,
-    "shares": 5303,
-    "value": 10012064,
+    "code": "100030",
+    "name": "인지소프트",
+    "score": 86,
+    "price": 18680,
+    "shares": 130,
+    "value": 2428400,
     "none": 0,
     "why": "",
-    "live": true
+    "live": true,
+    "below": true
    },
-   "money": 9997788,
+   "money": 2993205,
    "part": false
   },
   {
    "what": "교체",
    "buy": {
-    "code": "036190",
-    "name": "금화피에스시",
-    "score": 93,
-    "price": 37000,
-    "shares": 139,
-    "stop": 38110
+    "code": "307280",
+    "name": "원바이오젠",
+    "score": 97,
+    "price": 7160,
+    "shares": 417
    },
    "sell": {
-    "code": "017890",
-    "name": "한국알콜",
-    "score": 58,
-    "price": 11280,
-    "shares": 708,
-    "value": 7986240,
+    "code": "079960",
+    "name": "동양이엔피",
+    "score": 75,
+    "price": 31000,
+    "shares": 94,
+    "value": 2914000,
     "none": 0,
     "why": "",
-    "live": true
+    "live": true,
+    "below": false
    },
-   "money": 5173159,
-   "part": true
-  },
-  {
-   "what": "팔기만",
-   "buy": {
-    "code": "049520",
-    "name": "유아이엘",
-    "score": 92,
-    "price": 4115,
-    "shares": 0,
-    "stop": 4238
-   },
-   "sell": {
-    "code": "094840",
-    "name": "슈프리마에이치큐",
-    "score": 63,
-    "price": 8130,
-    "shares": 1270,
-    "value": 10325100,
-    "none": 0,
-    "why": "",
-    "live": true
-   },
-   "money": 0,
-   "part": false
-  },
-  {
-   "what": "팔기만",
-   "buy": {
-    "code": "006050",
-    "name": "국영지앤엠",
-    "score": 89,
-    "price": 1434,
-    "shares": 0,
-    "stop": 1477
-   },
-   "sell": {
-    "code": "052330",
-    "name": "코텍",
-    "score": 67,
-    "price": 10420,
-    "shares": 974,
-    "value": 10149080,
-    "none": 2,
-    "why": "20일 평균 거래대금 2.4억원",
-    "live": true
-   },
-   "money": 0,
+   "money": 2993205,
    "part": false
   }
  ],
  "held": [
   {
-   "code": "290560",
-   "name": "파라택시스이더리움",
-   "score": 53,
-   "price": 1888,
-   "shares": 5303,
-   "value": 10012064,
+   "code": "079960",
+   "name": "동양이엔피",
+   "score": 75,
+   "price": 31000,
+   "shares": 94,
+   "value": 2914000,
    "none": 0,
    "why": "",
-   "live": true
+   "live": true,
+   "below": false
   },
   {
    "code": "017890",
    "name": "한국알콜",
-   "score": 58,
-   "price": 11280,
-   "shares": 708,
-   "value": 7986240,
+   "score": 79,
+   "price": 11640,
+   "shares": 226,
+   "value": 2630640,
    "none": 0,
    "why": "",
-   "live": true
+   "live": true,
+   "below": false
   },
   {
-   "code": "094840",
-   "name": "슈프리마에이치큐",
-   "score": 63,
-   "price": 8130,
-   "shares": 1270,
-   "value": 10325100,
+   "code": "143160",
+   "name": "아이디스",
+   "score": 86,
+   "price": 17950,
+   "shares": 141,
+   "value": 2530950,
    "none": 0,
    "why": "",
-   "live": true
+   "live": true,
+   "below": false
   },
   {
-   "code": "052330",
-   "name": "코텍",
-   "score": 67,
-   "price": 10420,
-   "shares": 974,
-   "value": 10149080,
-   "none": 2,
-   "why": "20일 평균 거래대금 2.4억원",
-   "live": true
-  },
-  {
-   "code": "263020",
-   "name": "디케이앤디",
-   "score": 84,
-   "price": 3165,
-   "shares": 3144,
-   "value": 9950760,
-   "none": 1,
-   "why": "20일 평균 거래대금 2.1억원",
-   "live": true
-  },
-  {
-   "code": "040610",
-   "name": "SG&G",
-   "score": 88,
-   "price": 2075,
-   "shares": 4931,
-   "value": 10231825,
-   "none": 1,
-   "why": "20일 평균 거래대금 2.8억원",
-   "live": true
-  },
-  {
-   "code": "068930",
-   "name": "디지털대성",
-   "score": 91,
-   "price": 8050,
-   "shares": 1071,
-   "value": 8621550,
+   "code": "100030",
+   "name": "인지소프트",
+   "score": 86,
+   "price": 18680,
+   "shares": 130,
+   "value": 2428400,
    "none": 0,
    "why": "",
-   "live": true
+   "live": true,
+   "below": true
   },
   {
-   "code": "136480",
-   "name": "하림",
-   "score": 95,
-   "price": 3160,
-   "shares": 2538,
-   "value": 8020080,
+   "code": "072870",
+   "name": "메가스터디",
+   "score": 87,
+   "price": 13190,
+   "shares": 240,
+   "value": 3165600,
    "none": 0,
    "why": "",
-   "live": true
+   "live": true,
+   "below": false
+  },
+  {
+   "code": "049960",
+   "name": "쎌바이오텍",
+   "score": 92,
+   "price": 14360,
+   "shares": 87,
+   "value": 1249320,
+   "none": 0,
+   "why": "",
+   "live": true,
+   "below": false
   },
   {
    "code": "011370",
    "name": "서한",
-   "score": 99,
-   "price": 1054,
-   "shares": 9023,
-   "value": 9510242,
+   "score": 92,
+   "price": 1106,
+   "shares": 2719,
+   "value": 3007214,
    "none": 0,
    "why": "",
-   "live": true
+   "live": true,
+   "below": false
+  },
+  {
+   "code": "052330",
+   "name": "코텍",
+   "score": 93,
+   "price": 10400,
+   "shares": 293,
+   "value": 3047200,
+   "none": 0,
+   "why": "",
+   "live": true,
+   "below": false
+  },
+  {
+   "code": "068930",
+   "name": "디지털대성",
+   "score": 98,
+   "price": 8980,
+   "shares": 323,
+   "value": 2900540,
+   "none": 0,
+   "why": "",
+   "live": true,
+   "below": false
   }
  ],
  "signals": [
   {
-   "code": "126640",
-   "name": "화신정공",
-   "score": 96,
-   "price": 1527,
+   "code": "065530",
+   "name": "와이어블",
+   "score": 99,
+   "price": 1445,
    "low": false
   },
   {
-   "code": "036190",
-   "name": "금화피에스시",
-   "score": 93,
-   "price": 37000,
+   "code": "307280",
+   "name": "원바이오젠",
+   "score": 97,
+   "price": 7160,
    "low": false
   },
   {
-   "code": "049520",
-   "name": "유아이엘",
-   "score": 92,
-   "price": 4115,
-   "low": false
-  },
-  {
-   "code": "006050",
-   "name": "국영지앤엠",
+   "code": "003800",
+   "name": "에이스침대",
    "score": 89,
-   "price": 1434,
+   "price": 35100,
    "low": false
   },
   {
-   "code": "091700",
-   "name": "파트론",
-   "score": 88,
-   "price": 8090,
+   "code": "032850",
+   "name": "비트컴퓨터",
+   "score": 86,
+   "price": 5570,
    "low": false
   },
   {
-   "code": "040910",
-   "name": "아이씨디",
-   "score": 85,
-   "price": 5300,
+   "code": "054040",
+   "name": "한국컴퓨터",
+   "score": 77,
+   "price": 5350,
    "low": false
   },
   {
-   "code": "093190",
-   "name": "빅솔론",
-   "score": 81,
-   "price": 7680,
+   "code": "003100",
+   "name": "선광",
+   "score": 75,
+   "price": 22600,
    "low": false
   },
   {
-   "code": "330730",
-   "name": "스톤브릿지벤처스",
-   "score": 80,
-   "price": 6050,
+   "code": "190650",
+   "name": "코리아에셋투자증권",
+   "score": 67,
+   "price": 8620,
    "low": false
   },
   {
-   "code": "101160",
-   "name": "월덱스",
-   "score": 70,
-   "price": 29450,
+   "code": "128660",
+   "name": "피제이메탈",
+   "score": 67,
+   "price": 3290,
    "low": false
   },
   {
-   "code": "352910",
-   "name": "오비고",
-   "score": 46,
-   "price": 5800,
+   "code": "353810",
+   "name": "이지바이오",
+   "score": 61,
+   "price": 7220,
    "low": false
   },
   {
-   "code": "054930",
-   "name": "유신",
-   "score": 43,
-   "price": 27850,
+   "code": "056360",
+   "name": "코위버",
+   "score": 52,
+   "price": 6090,
    "low": false
   },
   {
-   "code": "147830",
-   "name": "제룡산업",
-   "score": 39,
-   "price": 7710,
+   "code": "040610",
+   "name": "SG&G",
+   "score": 51,
+   "price": 2180,
+   "low": false
+  },
+  {
+   "code": "016250",
+   "name": "SGC E&C",
+   "score": 50,
+   "price": 17820,
+   "low": false
+  },
+  {
+   "code": "151860",
+   "name": "KG에코솔루션",
+   "score": 47,
+   "price": 6940,
+   "low": false
+  },
+  {
+   "code": "013030",
+   "name": "하이록코리아",
+   "score": 45,
+   "price": 38000,
+   "low": false
+  },
+  {
+   "code": "051500",
+   "name": "CJ프레시웨이",
+   "score": 36,
+   "price": 33450,
    "low": true
   },
   {
-   "code": "025900",
-   "name": "동화기업",
-   "score": 35,
-   "price": 10980,
+   "code": "020400",
+   "name": "대동금속",
+   "score": 29,
+   "price": 7000,
    "low": true
   },
   {
-   "code": "046210",
-   "name": "HLB파나진",
-   "score": 31,
-   "price": 2395,
+   "code": "109080",
+   "name": "옵티시스",
+   "score": 27,
+   "price": 10410,
    "low": true
   },
   {
-   "code": "041440",
-   "name": "현대에버다임",
-   "score": 30,
-   "price": 9300,
+   "code": "087260",
+   "name": "모바일어플라이언스",
+   "score": 26,
+   "price": 2240,
    "low": true
   },
   {
-   "code": "078150",
-   "name": "HB테크놀러지",
-   "score": 25,
-   "price": 2310,
-   "low": true
-  },
-  {
-   "code": "451220",
-   "name": "아이엠티",
-   "score": 19,
-   "price": 12680,
-   "low": true
-  },
-  {
-   "code": "405100",
-   "name": "큐알티",
-   "score": 18,
-   "price": 18400,
-   "low": true
-  },
-  {
-   "code": "100120",
-   "name": "뷰웍스",
-   "score": 15,
-   "price": 27100,
-   "low": true
-  },
-  {
-   "code": "037440",
-   "name": "희림",
-   "score": 2,
-   "price": 5440,
+   "code": "014620",
+   "name": "성광벤드",
+   "score": 12,
+   "price": 37200,
    "low": true
   }
  ],
  "weak": {
-  "code": "290560",
-  "name": "파라택시스이더리움",
-  "score": 53,
-  "price": 1888,
-  "shares": 5303,
-  "value": 10012064,
+  "code": "100030",
+  "name": "인지소프트",
+  "score": 86,
+  "price": 18680,
+  "shares": 130,
+  "value": 2428400,
   "none": 0,
   "why": "",
-  "live": true
+  "live": true,
+  "below": true
  }
 }
