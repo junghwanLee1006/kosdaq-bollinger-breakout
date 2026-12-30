@@ -157,10 +157,12 @@ own = T[(T.매수일 <= "2026-04-15") & ~(T.매도일 <= "2026-04-15")].종목�
 
 five = pd.DataFrame({d: day_score(d) for d in range(t - 4, t + 1)})    # 최근 5거래일의 점수
 hold = five.reindex(own).fillna(50).mean(axis=1).sort_values()         # 점수가 없는 날은 50점
+out = five.reindex(own).isna().all(axis=1)                             # 5거래일 내내 점수가 없으면 판다
 held = [f"{D.names[i]} {v:.1f}" for i, v in hold.items()]
 print(f"보유 {len(own)}종목 ", ", ".join(held[:5])); print(" " * 11, ", ".join(held[5:]))
+print(f"점수가 없어 팔 종목 {out.sum()}개, 40점보다 낮아 뺀 신호 {(new < 40).sum()}개")
 
-for (a, x), (b, y) in zip(new.drop(own, errors="ignore").items(), hold.items()):
+for (a, x), (b, y) in zip(new[new >= 40].drop(own, errors="ignore").items(), hold.items()):
     swap = x > y + 20
     print(f"{D.names[a]} {x:.1f} - {D.names[b]} {y:.1f} = {x - y:.1f} ->", "교체" if swap else "중단")
     if not swap: break'''

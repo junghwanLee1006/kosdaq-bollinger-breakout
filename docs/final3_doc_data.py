@@ -42,10 +42,10 @@ def either(a, b, D, t, j, p): return take(a, D, t, j, p) or stop(b, D, t, j, p)
 
 
 def variants():
-    inf = 9e9; L = lambda f, *x: dict(leave=partial(f, *x)); only = lambda f, *x: dict(swap=None, **L(f, *x))
+    inf = 9e9; L = lambda f, *x: dict(leave=partial(f, *x)); only = lambda f, *x: dict(swap=None, dry=None, **L(f, *x))
     V = [("기준", "3차 버전", {})] + [("상단선", f"{k:g}σ", dict(S=("k", k))) for k in (1., 1.3, 1.5, 1.8, 2., 2.3)]
     V += [("이격", n, dict(S=("gap", x))) for n, x in (("20%", .2), ("35%", .35), ("조건 없음", inf))] + [("회전율", n, dict(S=("turn", x))) for n, x in (("3%", .03), ("6%", .06), ("조건 없음", inf))] + [("두 조건", "둘 다 없음", dict(S=("both", inf)))]
-    V += [("시가 갭", n, dict(gap=x)) for n, x in (("1%", .01), ("2%", .02), ("5%", .05))] + [("점수 차이", n, dict(swap=x)) for n, x in (("40점", .4), ("50점", .5), ("바꾸지 않음(끝까지 보유)", None))] + [("점수", "무작위 점수로 교체", dict(fake=True)), ("점수", "무작위 점수, 교체 횟수를 비슷하게", dict(fake=True, swap=.45))]
+    V += [("시가 갭", n, dict(gap=x)) for n, x in (("1%", .01), ("2%", .02), ("5%", .05))] + [("점수 차이", n, dict(swap=x)) for n, x in (("40점", .4), ("50점", .5), ("바꾸지 않음", None))] + [("매도 방법", "팔지 않음(끝까지 보유)", dict(swap=None, dry=None)), ("매도 방법", "교체만 함(점수가 없어도 팔지 않음)", dict(dry=None))] + [("점수", "무작위 점수로 교체", dict(fake=True)), ("점수", "무작위 점수, 교체 횟수를 비슷하게", dict(fake=True, swap=.45))]
     V += [("놓친 신호", n, dict(skip=x)) for n, x in (("0%", 0.), ("50%", .5), ("70%", .7))] + [("슬리피지", f"{x:.1%}", dict(slip=x)) for x in (0., .001, .003, .01)]
     V += [("매도 방법", f"{x}거래일 뒤", only(days, x)) for x in (20, 40, 80)] + [("매도 방법", "보유 중 고점보다 20% 하락", only(trail, .2)), ("매도 방법", "매수가보다 30% 오르거나 15% 내림", only(either, .3, .15)), ("매도 방법", "120일선 아래로 내려감", only(below, 120)), ("매도 방법", "점수가 40점 아래로 내려감", only(low, .4))]
     V += [("더한 규칙", n, L(*a)) for n, a in (("손절 −15%", (stop, .15)), ("손절 −20%", (stop, .2)), ("손절 −30%", (stop, .3)), ("익절 +50%", (take, .5)), ("익절 +100%", (take, 1.)), ("고점 대비 −20%", (trail, .2)), ("고점 대비 −30%", (trail, .3)), ("250일선 아래로 내려가면 매도", (band, 0.)), ("최대 60거래일 보유", (days, 60)), ("최대 120거래일 보유", (days, 120)))]
@@ -173,8 +173,8 @@ def curve(a):
     n, seeds = a; E, tr, tp = [], [], []; P = F.PERIODS["전체"]; D = _G["D"]
     for k in seeds:
         if n.startswith("흔듦"):
-            g = np.random.default_rng(10 ** 5 + k); S = near(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); h = int(g.integers(35, 46)); c = dict(gap=g.uniform(.02, .05), skip=.3, seed=k, warm=F.spread(k, h)); sw, d, dr = g.uniform(.1, .3), int(g.choice([3, 5, 10])), int(g.integers(3, 8))
-            E.append((F.V2.account(D, S, *P, hold=h, **c)[0] if n == "흔듦 2차" else F.account(D, S, np.load(tmp(f"h{d}"), mmap_mode="r"), *P, swap=sw, dry=dr, **c)[0]).to_numpy()); continue
+            g = np.random.default_rng(10 ** 5 + k); S = near(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); h = int(g.integers(35, 46)); c = dict(gap=g.uniform(.02, .05), skip=.3, seed=k, warm=F.spread(k, h)); sw, d, dr, lo = g.uniform(.1, .3), int(g.choice([3, 5, 10])), int(g.integers(3, 8)), g.uniform(.3, .5)
+            E.append((F.V2.account(D, S, *P, hold=h, **c)[0] if n == "흔듦 2차" else F.account(D, S, np.load(tmp(f"h{d}"), mmap_mode="r"), *P, swap=sw, dry=dr, low=lo, **c)[0]).to_numpy()); continue
         c = dict(skip=.3, seed=k, warm=F.spread(k))
         if n == "2차": E.append(F.V2.account(D, cand(None), *P, **c)[0].to_numpy()); continue
         e, r, top = F.account(D, cand(None), _G["H"], *P, **c); E.append(e.to_numpy()); tr.append(r.assign(acc=k)); tp.append(top.astype(np.float32))
@@ -182,13 +182,13 @@ def curve(a):
 
 
 def evening(D, S, H, r, t):
-    """거래 목록만 보고 t일 저녁을 다시 만든다. 반환: 보유 종목, 점수순으로 세운 신호 종목, 다음 날 할 일 [(신호 번호, 팔 종목 또는 -1)]."""
-    held = r.j[(r.t_in <= t) & ((r.t_out > t) | ~r.closed.astype(bool))].to_numpy(); a, b = np.searchsorted(S[0], [t, t + 1]); k = np.arange(a, b); k = k[(D.rawclose[t, S[1][k]] >= F.FLOOR) & ~np.isin(S[1][k], held)]; k = k[np.argsort(-S[2][k], kind="stable")]
-    free = F.SLOTS - len(held); plan = [(i, -1) for i in k[:free]]; weak = sorted((H[t, j], j) for j in held if np.isfinite(D.aopen[t, j]))
+    """거래 목록만 보고 t일 저녁을 다시 만든다. 반환: 보유 종목, 점수순으로 세운 신호 종목, 다음 날 할 일 [(신호 번호, 팔 종목 또는 -1)], 점수가 내내 없어 팔 종목."""
+    held = r.j[(r.t_in <= t) & ((r.t_out > t) | ~r.closed.astype(bool))].to_numpy(); a, b = np.searchsorted(S[0], [t, t + 1]); k = np.arange(a, b); k = k[(D.rawclose[t, S[1][k]] >= F.FLOOR) & (S[2][k] >= F.LOW) & ~np.isin(S[1][k], held)]; k = k[np.argsort(-S[2][k], kind="stable")]
+    out = [j for j in held if F.absent(D)[t, j] >= F.DRY and np.isfinite(D.aopen[t, j])]; free = F.SLOTS - len(held) + len(out); plan = [(i, -1) for i in k[:free]]; weak = sorted((H[t, j], j) for j in held if np.isfinite(D.aopen[t, j]) and j not in out)
     for i, (h, j) in zip(k[free:], weak):
         if not S[2][i] > h + F.SWAP: break
         plan.append((i, j))
-    return held, k, plan
+    return held, k, plan, out
 
 
 def verdict(D, t, j, out):
@@ -230,7 +230,7 @@ def accounts():
     out["기간 수익"] = roll; w = E["3차"] / np.maximum.accumulate(E["3차"], 1) - 1; out["비중"] = dict(보통=float(np.median(tops) * 100), 상위5=float(np.quantile(tops, .95) * 100), 스무이상=float((tops >= .2).mean() * 100), 계좌최대=[float(np.quantile(tops.max(1), p) * 100) for p in (0, .5, .9, 1)])
     # 거래의 성격: 계좌 200개의 모든 거래
     x = (tr.px_out / tr.px_in - 1).to_numpy() * 100; o = np.sort(x); hd = (tr.t_out - tr.t_in).to_numpy(); done = tr.closed.to_numpy(bool); y0 = D.dates.year.to_numpy()
-    out["거래"] = dict(계좌당=len(tr) / F.SEEDS, 승률=(x > 0).mean() * 100, 평균=x.mean(), 중앙=float(np.median(x)), 이익평균=x[x > 0].mean(), 손실평균=x[x <= 0].mean(), 상위5제외=o[:int(len(o) * .95)].mean(), 하위5제외=o[int(len(o) * .05):].mean(), 절반손실=(x <= -50).mean() * 100, 두배=(x >= 100).mean() * 100, 갈림={str(k): float((x <= k).mean() * 100) for k in (-50, -30, -20, -10, 0, 10, 20, 30, 50, 100)}, 보유평균=hd[done].mean(), 보유중앙=float(np.median(hd[done])), 보유상위10=float(np.quantile(hd[done], .9)), 보유최장=int(hd[done].max()), 상장폐지=float((done & (tr.new == -1)).sum() / F.SEEDS), 팔기만=float((done & (tr.new == -2)).sum() / F.SEEDS), 살때점수=float(tr["rank"].mean() * 100), 팔때점수=float(tr.score[done & (tr.new >= 0)].mean() * 100))
+    out["거래"] = dict(계좌당=len(tr) / F.SEEDS, 승률=(x > 0).mean() * 100, 평균=x.mean(), 중앙=float(np.median(x)), 이익평균=x[x > 0].mean(), 손실평균=x[x <= 0].mean(), 상위5제외=o[:int(len(o) * .95)].mean(), 하위5제외=o[int(len(o) * .05):].mean(), 절반손실=(x <= -50).mean() * 100, 두배=(x >= 100).mean() * 100, 갈림={str(k): float((x <= k).mean() * 100) for k in (-50, -30, -20, -10, 0, 10, 20, 30, 50, 100)}, 보유평균=hd[done].mean(), 보유중앙=float(np.median(hd[done])), 보유상위10=float(np.quantile(hd[done], .9)), 보유최장=int(hd[done].max()), 상장폐지=float((done & (tr.new == -1)).sum() / F.SEEDS), 팔기만=float((done & (tr.new == -2)).sum() / F.SEEDS), 점수없음=float((done & (tr.new == -3)).sum() / F.SEEDS), 점수없음평균=float(x[done & (tr.new == -3)].mean()), 살때점수=float(tr["rank"].mean() * 100), 팔때점수=float(tr.score[done & (tr.new >= 0)].mean() * 100))
     b = [-101, -40, -30, -20, -10, 0, 10, 20, 30, 40, 60, 100, 1e9]; out["분포"] = [float(((x > l) & (x <= h)).mean() * 100) for l, h in zip(b, b[1:])]; yb = y0[tr.t_in]; out["연도별 거래"] = {int(y): [float((yb == y).sum() / F.SEEDS), float((x[yb == y] > 0).mean() * 100), float(x[yb == y].mean()), float(hd[(yb == y) & done].mean())] for y in np.unique(yb)}
     hb = [0, 5, 10, 20, 40, 60, 80, 120, 9999]; out["보유 기간별"] = [[f"{l + 1}~{h}거래일" if h < 9999 else "121거래일 이상", float(w.sum() / done.sum() * 100), float((x[w] > 0).mean() * 100), float(x[w].mean())] for l, h in zip(hb, hb[1:]) for w in [done & (hd > l) & (hd <= h)]]
     # 교체한 뒤: 새로 산 종목과 판 종목이 그 뒤 h거래일 동안 얼마나 올랐나(비용 전)
@@ -251,11 +251,14 @@ def accounts():
     bought = set(zip(r.t_in.tolist(), r.j.tolist())); sold = {(int(t), int(j)): int(k) for t, j, k in zip(r.t_out[cl], r.j[cl], r.new[cl])}; cnt, per_day, wrong, stay = {}, [], 0, 0
     pin, pout = {(int(z.t_in), int(z.j)): z.px_in for z in r.itertuples()}, {(int(z.t_out), int(z.j)): z.px_out for z in r[cl].itertuples()}; cash, qty, fate = 1., {}, {}   # 살 현금이 있었는지도 거래 목록만으로 다시 계산한다
     for t in range(a, D.T - 1):
-        held, k, plan = evening(D, S, H, r, t); done_ = [(int(S[1][i]), int(o)) for i, o in plan]; own, amt, ok = cash, v[t - a] / (F.SLOTS + F.SPARE), []
+        held, k, plan, out_ = evening(D, S, H, r, t); done_ = [(int(S[1][i]), int(o)) for i, o in plan]; own, amt, ok, room = cash, v[t - a] / (F.SLOTS + F.SPARE), [], F.SLOTS - len(held)
+        for o in out_:                                                    # 점수가 내내 없어 파는 종목
+            hit = np.isfinite(D.aopen[t + 1, o]) and not D.pend[t + 1, o] and D.rawclose[t + 1, o] > D.base[t + 1, o] * (1 - D.lim[t + 1] + .005); wrong += hit != (sold.get((t + 1, int(o))) == -3); x = "점수 없음: " + ("팔기" if hit else "못 팜"); cnt[x] = cnt.get(x, 0) + 1
+            if hit: cash += qty.pop(int(o)) * pout[t + 1, int(o)]; room += 1
         for j, o in done_:
-            x = verdict(D, t + 1, j, o); x = ("팔기만" if o >= 0 else "현금 부족") if x in ("교체", "매수") and own < amt * F.LEAST else x; ok.append(x); wrong += (x == "팔기만") != (sold.get((t + 1, o)) == -2); hit = (t + 1, j) in bought and (o < 0 or sold.get((t + 1, o)) == j); wrong += hit != (x in ("교체", "매수")); lab_ = x if o < 0 else f"교체: {x}"; cnt[lab_] = cnt.get(lab_, 0) + 1
+            x = verdict(D, t + 1, j, o); x = "빈자리 없음" if x == "매수" and room < 1 else x; x = ("팔기만" if o >= 0 else "현금 부족") if x in ("교체", "매수") and own < amt * F.LEAST else x; ok.append(x); wrong += (x == "팔기만") != (sold.get((t + 1, o)) == -2); hit = (t + 1, j) in bought and (o < 0 or sold.get((t + 1, o)) == j); wrong += hit != (x in ("교체", "매수")); lab_ = x if o < 0 else f"교체: {x}"; cnt[lab_] = cnt.get(lab_, 0) + 1
             if x == "팔기만": cash += qty.pop(o) * pout[t + 1, o]
-            if hit: m = min(amt, own); own -= m; cash += (qty.pop(o) * pout[t + 1, o] if o >= 0 else 0) - m; qty[j] = m / pin[t + 1, j]
+            if hit: m = min(amt, own); own -= m; room -= o < 0; cash += (qty.pop(o) * pout[t + 1, o] if o >= 0 else 0) - m; qty[j] = m / pin[t + 1, j]
         for (d, j), n_ in sold.items():                                   # 상장폐지로 정리한 돈은 다음 날부터 쓴다
             if d == t + 1 and n_ == -1: cash += qty.pop(j) * pout[d, j]
         fate[t] = ok; per_day.append(sum(x == "교체" for x in ok)); stay += len(k) - len(plan)
@@ -268,8 +271,8 @@ def accounts():
     # 하루 예시: 자리가 없는 저녁에 둘 이상을 바꾸기로 했고, 점수 차이가 모자란 신호도 있었던 가장 최근 날
     C, O = D.aclose, D.aopen; ex_ = None
     for t in range(D.T - 2, D.day("2023-01-02"), -1):
-        held, k, plan = evening(D, S, H, r, t); ok = fate[t]
-        if len(held) == F.SLOTS and len(plan) >= 2 and "교체" in ok and len(k) > len(plan) and len(k) <= 8:
+        held, k, plan, out_ = evening(D, S, H, r, t); ok = fate[t]
+        if not out_ and len(held) == F.SLOTS and len(plan) >= 2 and "교체" in ok and len(k) > len(plan) and len(k) <= 8:
             pl = {int(i): (int(o), x) for (i, o), x in zip(plan, ok)}; wk = sorted((float(H[t, j]), int(j)) for j in held); info = {int(z.j): z for z in r[(r.t_in <= t) & (r.t_out > t)].itertuples()}
             ex_ = dict(날=dt(t), 다음날=dt(t + 1), 신호=[[str(D.names[y]), float(D.rawclose[t, y]), float((C[t, y] / D.ma250[t, y] - 1) * 100), float(D.val20[t, y] / D.mcap[t, y] * 100), float(S[2][i] * 100), float(D.rawopen[t + 1, y]), float((O[t + 1, y] / C[t, y] - 1) * 100), float(D.rawclose[t + 1, y]), str(D.names[pl[i][0]]) if int(i) in pl else None, float(H[t, pl[i][0]] * 100) if int(i) in pl else None, pl[i][1] if int(i) in pl else "점수 차이 부족"] for i in k for y in [S[1][i]]],
                        보유=[[str(D.names[j]), dt(info[j].t_in), int(t - info[j].t_in), float((C[t, j] * (1 - SLIP) * (1 - COMMISSION - D.tax[t]) / info[j].px_in - 1) * 100), h_ * 100, bool(np.isfinite(R[t, j]))] for h_, j in wk]); break
@@ -279,7 +282,7 @@ def accounts():
         out["예시"].append(dict(구분=lab_, 이름=str(D.names[j]), 코드=str(D.tickers[j]), 수익=float(y.ret), 점수=float(y["rank"] * 100), 팔때=float(y.score * 100), 새종목=str(D.names[int(y.new)]), 새점수=float(nw["rank"] * 100), 보유일=int(y.t_out - y.t_in), 신호=int(y.t_sig) - t0, 매수=int(y.t_in) - t0, 매도=int(y.t_out) - t0, t=[dt(u) for u in range(t0, t1 + 1)], c=rd(C * f), m=rd(D.ma250 * f), u=rd((D.ma250 + K * D.sd250) * f), s=[round(float(u) * 100, 1) if u == u else None for u in H[sl, j]], 없음=float((~np.isfinite(R[int(y.t_in):int(y.t_out), j])).mean() * 100), 신호종가=float(D.rawclose[y.t_sig, j]), 시가=float(D.rawopen[y.t_in, j]), 매수가=float(D.rawclose[y.t_in, j]), 매도가=float(D.rawclose[y.t_out, j]), 이격=float((C[y.t_sig, j] / D.ma250[y.t_sig, j] - 1) * 100), 회전율=float(D.val20[y.t_sig, j] / D.mcap[y.t_sig, j] * 100)))
     pkd = c["3차"]["2025":].idxmax(); f = lambda x: float(x.iloc[-1] / x[pkd] * 100 - 100); g = (c["3차"] / c["3차"].cummax())[pkd:]; out["지금"] = dict(고점=str(pkd.date()), 바닥=str(g.idxmin().date()), 바닥하락=float((g.min() - 1) * 100), 하락=f(c["3차"]), KOSPI=f(c.KOSPI), KOSDAQ=f(c.KOSDAQ))
     t = D.T - 1; val = v[-1]; u = r[~cl]; cash = {}; out["마지막날"] = [[str(D.names[z.j]), dt(z.t_in), int(t - z.t_in), float(z.ret), float(H[t, z.j] * 100), bool(np.isfinite(R[t, z.j])), float(D.val20[t, z.j] / 1e8)] for z in sorted(u.itertuples(), key=lambda z: H[t, z.j])]
-    sj = np.unique(S[1][(S[0] >= a) & (D.rawclose[S[0], S[1]] >= F.FLOOR)]); gone = ~np.isfinite(D.rawclose[-1]); out["상폐"] = dict(신호종목=len(sj), 상폐신호=int(gone[sj].sum()), 거래종목=int(r.j.nunique()), 상폐거래종목=int(gone[r.j.unique()].sum()), 거래=len(r), 매도=int(cl.sum()), 청산=int((cl & (r.new == -1)).sum()), 팔기만=int((cl & (r.new == -2)).sum())); w = x_ = r.ret.to_numpy(); out["한계좌"] = dict(승률=float((w > 0).mean() * 100), 보유중앙=float(np.median((r.t_out - r.t_in)[cl])), 연수익=stats(e)["CAGR"])
+    sj = np.unique(S[1][(S[0] >= a) & (D.rawclose[S[0], S[1]] >= F.FLOOR)]); gone = ~np.isfinite(D.rawclose[-1]); out["상폐"] = dict(신호종목=len(sj), 상폐신호=int(gone[sj].sum()), 거래종목=int(r.j.nunique()), 상폐거래종목=int(gone[r.j.unique()].sum()), 거래=len(r), 매도=int(cl.sum()), 청산=int((cl & (r.new == -1)).sum()), 팔기만=int((cl & (r.new == -2)).sum()), 점수없음=int((cl & (r.new == -3)).sum())); w = x_ = r.ret.to_numpy(); out["한계좌"] = dict(승률=float((w > 0).mean() * 100), 보유중앙=float(np.median((r.t_out - r.t_in)[cl])), 연수익=stats(e)["CAGR"])
     out["코스피 1위 제외"] = without_top(D, "2022-26"); save("accounts", out)
     print(json.dumps({k: v for k, v in out.items() if k not in ("월", "예시")}, ensure_ascii=False, default=lambda v: round(float(v), 3))[:14000]); print([{k: v for k, v in z.items() if k not in "tcmus"} for z in out["예시"]])
 
