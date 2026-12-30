@@ -3,6 +3,7 @@
       python research/kospi_only.py signals               신호 자체가 얼마나 벌었는지. 계좌의 운이 섞이지 않는다
       python research/kospi_only.py years                 연도별 수익률, 크게 번 종목을 뺀 결과, 두 시장에 반씩 넣은 계좌, 우연일 확률(계좌 60개, 30% 놓침)
       python research/kospi_only.py tune                  코스피에서 규칙의 숫자를 하나씩 바꾼다(계좌 60개, 30% 놓침)
+      python research/kospi_only.py why                   코스피의 신호가 왜 약한지: 회사 크기, 변동성, 크게 오르는 종목의 비율, 모델 점수의 예측력
 기준(돌리기 전에 정했다): 코스피만이 compare.py의 기준(두 기간 이상 1%p 넘게 낫고 0.5%p 넘게 나쁜 기간이 없음, 또는 최대 하락이 모두 줄고 수익이 1%p 넘게 나빠지지 않음)을 두 표 모두에서 채우고,
   신호의 20거래일 초과수익도 0보다 뚜렷하게(오차의 2배 넘게) 커야 시장을 바꾸자고 한다.
 상단선 1.65, 이격 27%, 회전율 4.3%는 코스닥을 보고 정한 숫자다. 그래서 코스피가 조금 불리한 비교다.
@@ -13,6 +14,9 @@
   tune:    숫자를 하나씩 바꾼 열두 가지 가운데 가장 나은 것(상단선 1.3)도 10.8/9.2/4.7%다. 숫자가 코스닥에 맞춰져 있어서 생긴 차이가 아니다
   years:   14년 가운데 코스피만이 나은 해는 2013, 2014, 2024, 2025년뿐이다. 코스닥에서 크게 번 3종목을 빼도 16.5/15.8/8.8%로 아무것도 빼지 않은 코스피보다 높다
            반씩 넣어도 최대 하락이 줄지 않는다(-42%). 두 계좌의 월 수익률 상관이 0.72다
+  why:     이기는 비율은 비슷한데(46.5% 대 48.5%) 크게 오르는 종목이 적다. +30% 넘은 거래가 코스피 3.4%, 코스닥 5.8%다. 상위 5% 거래를 빼면 거래당 수익이 코스닥도 0%, 코스피는 -0.7%다
+           40거래일 초과수익은 코스피 0.7%, 코스닥 2.75%다. 코스피 신호의 28%가 시총 2조 원 이상인데 초과수익이 0이다. 시총 구성을 코스닥과 같게 맞추면 1.4%로 올라 차이의 3분의 1쯤을 설명한다. 변동성은 설명하지 못한다(0.6%)
+           모델 점수의 순위 상관도 코스피 0.101, 코스닥 0.132다. 나머지 차이의 까닭은 이 자료로 가려내지 못했다. 학습 표본은 코스닥 60%, 코스피 40%이고 시장 구분도 지표로 들어간다
   읽을 때: 코스닥은 규칙을 고를 때 본 시장이고 코스피는 아니다. 코스닥 성적에는 고른 덕이 얼마쯤 섞여 있을 수 있다"""
 import os
 import sys
@@ -113,6 +117,31 @@ def years():
     s = lambda e, p: pd.DataFrame([stats(e[k].loc[p[0]:p[1]]) for k in e]).mean(); print("\n한 번에 굴린 계좌를 기간으로 자른 값"); print(pd.DataFrame({(p, c): {m: s(e, F.PERIODS[p])[k] for m, e in q.items()} for p in ("전체", *K.PS) for c, k in (("연수익", "CAGR"), ("하락", "MDD"), ("샤프", "Sharpe"))}).round(2).to_string())
     f = lambda e: e.resample("YE").last().pipe(lambda v: (v / v.shift(1).fillna(e.iloc[0]) - 1) * 100); Y = pd.DataFrame({m: f(e).mean(axis=1) for m, e in q.items()} | {n: f(D.index[k].ffill().reindex(i)) for n, k in (("코스닥 지수", "KOSDAQ"), ("코스피 지수", "KOSPI"))}); Y.index = Y.index.year; print("\n연도별 수익률(%)\n" + Y.round(1).to_string()); Y.round(2).to_csv(TRIALS / "results_kospi_only_years.csv", encoding="utf-8-sig")
     m = {k: np.log(e.mean(axis=1).resample("ME").last()).diff().dropna() for k, e in q.items()}; ko = np.log(D.index["KOSPI"].ffill().reindex(i).resample("ME").last()).diff().dropna(); print("\n월 수익률의 상관", round(m[M[0]].corr(m[M[1]]), 2)); print(pd.DataFrame({n: {y + "년부터": round(boot(v[y:])[3] * 100) for y in ("2013", "2019", "2022")} for n, v in {"코스피만이 코스닥만보다 낫지 않을 확률%": m[M[1]] - m[M[0]], "코스피만이 코스피 지수보다 낫지 않을 확률%": m[M[1]] - ko, "반씩이 코스닥만보다 낫지 않을 확률%": m["반씩"] - m[M[0]]}.items()}).T.to_string())
+
+
+def trades(a): m, seeds = a; market(m); return pd.concat([K.run(K.BASE, "전체", k)[1].assign(시장=m) for k in seeds])
+
+
+def why():
+    os.environ["COMPARE_SKIP"] = "0.3"; D, tags = setup()
+    with pool(tags, 6) as ex: r = pd.concat(ex.map(trades, [(m, s) for m in M[:2] for s in K.parts(60)]))
+    g = (r.px_out / r.px_in - 1) * 100; q = r.assign(g=g).groupby("시장", sort=False).g; f = lambda c: q.apply(c).round(1); print("[계좌 60개의 거래. 비용을 뺀 값]"); print(pd.DataFrame({"거래당%": f(np.mean), "가운데 거래%": f(np.median), "이긴 비율%": f(lambda v: (v > 0).mean() * 100), "이긴 거래 평균%": f(lambda v: v[v > 0].mean()), "진 거래 평균%": f(lambda v: v[v <= 0].mean()), "+30% 넘은 거래%": f(lambda v: (v > 30).mean() * 100), "-15% 밑 거래%": f(lambda v: (v < -15).mean() * 100), "상위 5% 거래를 뺀 평균%": f(lambda v: v[v < v.quantile(.95)].mean())}).to_string())
+    C = pd.DataFrame(D.aclose).ffill().to_numpy(); R = np.load(next(K.CACHE.glob("compare_base*_0.npy")), mmap_mode="r"); B = D.ma250 + 1.65 * D.sd250; ok = D.universe(min_value=MIN_VALUE, min_price=MIN_PRICE); sd = pd.DataFrame(C).pct_change(fill_method=None).rolling(60, min_periods=40).std().to_numpy() * 100; a, h = D.day("2013-01-10"), 40
+    with np.errstate(all="ignore"): z = ok & (D.aclose > B) & (D.aclose / D.ma250 - 1 < .27) & (D.val20 / D.mcap < .043)
+    z[1:] &= (D.aclose <= B)[:-1]; z[:a] = False; fw = {n: np.full(C.shape, np.nan) for n in (20, 40)}
+    for n, x in fw.items(): x[:D.T - n - 1] = C[n + 1:] / C[1:D.T - n] - 1
+    P = []
+    for n, k in (("코스닥", D.kosdaq), ("코스피", ~D.kosdaq)):
+        t, j = np.nonzero(z & k); w = np.isfinite(R[t, j]) & np.isfinite(fw[40][t, j]); t, j = t[w], j[w]; o = dict(시장=n, t=t, 달=D.dates.year.to_numpy()[t] * 12 + D.dates.month.to_numpy()[t], 점수=R[t, j], 시총=D.mcap[t, j] / 1e8, 변동성=sd[t, j], 이름=D.names[j], 신호다음날=(C[np.minimum(t + 1, D.T - 1), j] / C[t, j] - 1) * 100)
+        for x in (20, 40): b = np.nanmean(np.where(ok & k, fw[x], np.nan), 1); al = np.nanmean(np.where(ok, fw[x], np.nan), 1); o |= {f"수익{x}": fw[x][t, j] * 100, f"초과{x}": (fw[x][t, j] - b[t]) * 100, f"평균{x}": b[t] * 100, f"전체대비{x}": (fw[x][t, j] - al[t]) * 100}
+        P.append(pd.DataFrame(o))
+        u = [pd.DataFrame(dict(a=R[s][m], b=fw[20][s][m])).corr("spearman").iloc[0, 1] for s in range(a, D.T - 22, 5) for m in [ok[s] & k[s] & np.isfinite(R[s]) & np.isfinite(fw[20][s])]]; e = [pd.DataFrame(dict(a=R[s][m], b=fw[20][s][m])).pipe(lambda v: (v.b[v.a >= v.a.quantile(.9)].mean() - v.b.mean(), v.b[v.a <= v.a.quantile(.1)].mean() - v.b.mean())) for s in range(a, D.T - 22, 5) for m in [ok[s] & k[s] & np.isfinite(R[s]) & np.isfinite(fw[20][s])]]; print(n, "거래 대상 전체에서 모델 점수의 순위 상관(20일)", round(float(np.mean(u)), 3), "| 시장 안 상위 10%, 하위 10%의 초과수익%", (np.mean(e, 0) * 100).round(1))
+    d = pd.concat(P, ignore_index=True); v = d.groupby("시장", sort=False); print("\n[매수 신호. 다음 날 종가부터, 비용 전]"); print(pd.DataFrame({**{c: v[c].mean() for c in ("신호다음날", "평균20", "수익20", "초과20", "전체대비20", "평균40", "수익40", "초과40", "전체대비40")}, "40일 가운데값": v.수익40.median(), "40일 +30% 넘음%": v.수익40.apply(lambda x: (x > 30).mean() * 100), "40일 -15% 밑%": v.수익40.apply(lambda x: (x < -15).mean() * 100), "초과40÷변동성": v.초과40.mean() / v.변동성.mean()}).round(2).T.to_string())
+    er = lambda x: (x.assign(e=x.초과40 - x.초과40.mean()).groupby("달").e.sum() ** 2).sum() ** .5 / len(x); T = lambda c, e, L: print(f"\n[{c}마다 40거래일 초과수익%]\n" + d.assign(q=pd.cut(d[c], e, labels=L)).groupby(["q", "시장"], observed=True, sort=True).apply(lambda x: pd.Series({"비중%": len(x) / (d.시장 == x.name[1]).sum() * 100, "초과40": x.초과40.mean(), "오차": er(x), "+30% 넘음%": (x.수익40 > 30).mean() * 100}), include_groups=False).round(1).unstack("시장").to_string())
+    T("시총", (0, 1000, 2000, 5000, 20000, 1e9), ["1천억 미만", "1~2천억", "2~5천억", "5천억~2조", "2조 이상"]); T("변동성", (0, 1.5, 2, 2.5, 3.2, 99), ["1.5% 미만", "1.5~2%", "2~2.5%", "2.5~3.2%", "3.2% 이상"])
+    x, y = d[d.시장 == "코스닥"], d[d.시장 == "코스피"]; c = [("시총", (0, 1000, 2000, 5000, 20000, 1e9)), ("변동성", (0, 1.5, 2, 2.5, 3.2, 99))]; key = lambda f, cs: sum(pd.cut(f[n], e, labels=False).fillna(0).astype(int) * 10 ** i for i, (n, e) in enumerate(cs))
+    for lab, cs in (("시총", c[:1]), ("변동성", c[1:]), ("시총과 변동성", c)): kx, ky = key(x, cs), key(y, cs); w = kx.value_counts(normalize=True); m = y.groupby(ky).초과40.mean(); w = w[w.index.isin(m.index)]; print(f"코스피 신호의 {lab} 구성을 코스닥과 같게 맞추면 40일 초과수익", round(float((w * m.reindex(w.index)).sum() / w.sum()), 2))
+    fin = y.이름.astype(str).str.contains("홀딩스|지주|금융|은행|증권|보험|화재|생명|캐피탈|우$|가스|전력"); print("\n코스피 신호 가운데 지주·금융·가스·전력(이름으로 가름)", round(fin.mean() * 100), "% | 40일 초과수익", round(y.초과40[fin].mean(), 2), "| 나머지", round(y.초과40[~fin].mean(), 2))
 
 
 if __name__ == "__main__": pd.set_option("display.width", 260); pd.set_option("display.unicode.east_asian_width", True); globals()[sys.argv[1]](*sys.argv[2:])
