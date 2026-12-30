@@ -308,7 +308,7 @@ def chart_tab(L):
         for k, n, sym, col in (("매수일", "산 날", "triangle-up", C["buy"]), ("매도일", "판 날", "triangle-down", C["sell"])):
             z = pd.to_datetime(t[k], errors="coerce").dropna(); z = z[z.isin(d.index)]
             if len(z): f.add_scatter(x=z, y=p[z], name=n, mode="markers", marker=dict(symbol=sym, size=13, color=col, line=dict(color=C["bg"], width=2)), hovertemplate=n)
-        draw(f, 460, "원", f"{N[c]} 주가와 250일선"); st.caption("종가가 신호선을 아래에서 위로 넘은 날이 매수 신호입니다. 세모는 신호를 모두 본 백테스트 계좌가 실제로 사고판 날이고, 모두 다음 날 종가에 거래했습니다.")
+        draw(f, 460, "원", f"{N[c]} 주가와 250일선"); st.caption("종가가 신호선을 아래에서 위로 넘은 날이 매수 신호입니다. 세모는 신호를 모두 본 백테스트 계좌가 실제로 사고판 날이고, 모두 다음 날 종가에 거래했습니다. **신호선 아래로 내려가도 팔지 않습니다.** 250일선 아래로 내려가면, 더 점수가 높은 새 신호가 나왔을 때 바꿉니다. '보유 중'은 백테스트의 마지막 날(2026-12-07) 기준입니다.")
     if len(t): st.dataframe(t.sort_values("매수일", ascending=False)[SHOW[2:]], hide_index=True, height="content", column_config=COLS)
 
 
