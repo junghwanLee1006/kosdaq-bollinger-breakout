@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 ACCOUNT, RESULTS, CACHE = HERE / "account", HERE / "results", HERE / "cache"
 YEAR, ME, KQ, KP = 245, "전략", "코스닥", "코스피"
 PLOT = dict(displayModeBar=False)
-st.set_page_config("코스닥 250일 돌파 전략", ":material/candlestick_chart:", "wide")
+st.set_page_config("KOSDAQ Bollinger Breakout", ":material/candlestick_chart:", "wide")
 DARK = st.context.theme.type == "dark"
 C = dict(me="#4F8FF0", band="rgba(79,143,240,.20)", index="#94A3B8", other="#14A394", mid="#E8772E", up="#34D399", down="#F87171", buy="#F87171", sell="#60A5FA", ink="#F1F5F9", sub="#94A3B8", grid="#1F2A3D", axis="#475569", bg="#0B1120", on="#0B1120", soft="#56657D") if DARK else \
     dict(me="#1D4ED8", band="rgba(29,78,216,.13)", index="#64748B", other="#0F9D8A", mid="#EA580C", up="#047857", down="#B91C1C", buy="#B91C1C", sell="#1D4ED8", ink="#0F172A", sub="#64748B", grid="#E9EEF5", axis="#94A3B8", bg="#FFFFFF", on="#FFFFFF", soft="#CBD5E1")
@@ -374,7 +374,7 @@ def check_tab():
 # ---------------------------------------------------------------- 옆 칸과 화면
 def side(real):
     with st.sidebar:
-        st.markdown("### :material/candlestick_chart: 250일 돌파 전략"); st.caption("코스닥 전용. 250일선 위로 크게 올라선 종목 가운데 모델 점수가 높은 9종목을 들고 갑니다."); st.badge("3차 확정 규칙", icon=":material/verified:", color="violet")
+        st.markdown("### :material/candlestick_chart: KOSDAQ Bollinger Breakout"); st.caption("코스닥 전용. 250일선 위로 크게 올라선 종목 가운데 모델 점수가 높은 9종목을 들고 갑니다."); st.badge("3차 확정 규칙", icon=":material/verified:", color="violet")
         ready = (ACCOUNT / "holdings.csv").exists(); go_ = st.button("오늘 주문 목록 만들기", type="primary", icon=":material/playlist_add_check:", width="stretch", disabled=not ready)
         if go_: make()
         st.caption("수집기로 전날 시세를 받은 뒤 누릅니다. 1~2분 걸립니다." if real else "내 계좌를 적었으니 누를 수 있습니다. 누르면 아껴 둔 2026-12-08 뒤의 시세를 처음 쓰게 됩니다." if ready else "'내 계좌' 탭에 현금과 보유 종목을 적으면 켜집니다. 실제로 운용을 시작할 때 쓰세요.")
@@ -389,7 +389,7 @@ def main():
     if x := st.session_state.pop("done", None): st.toast(x, icon=":material/check_circle:")
     if not (CACHE / "dashboard.npz").exists(): st.warning("성과 자료가 없습니다. `python dashboard_data.py`를 한 번 실행하세요.", icon=":material/warning:"); st.stop()
     days = curves(stamp(CACHE / "dashboard.npz"))[0]; a, b = st.columns([3, 1.6], vertical_alignment="center")
-    a.title("코스닥 250일 돌파 전략", anchor=False); a.caption(f"주문 목록 `{V['day']}`{'' if real else ' (예시)'} | 백테스트 `{days[0]:%Y-%m-%d} ~ {days[-1]:%Y-%m-%d}`")
+    a.title("KOSDAQ Bollinger Breakout", anchor=False); a.caption(f"주문 목록 `{V['day']}`{'' if real else ' (예시)'} | 백테스트 `{days[0]:%Y-%m-%d} ~ {days[-1]:%Y-%m-%d}`")
     with b.container(horizontal=True, horizontal_alignment="right", gap="xsmall"):
         n = sum(x["what"] in ("사기", "교체", "팔기만", "팔기") for x in V["todo"]); st.badge("예시 계좌" if not real else f"할 일 {n}건" if n else "할 일 없음", icon=":material/science:" if not real else ":material/notifications:" if n else ":material/check:", color="orange" if not real else "red" if n else "green"); st.badge(f"보유 {len(V['held'])}/{V['rule']['slots']}종목", color="blue"); st.badge(f"현금 {V['cash'] / V['total'] * 100:.0f}%", color="gray")
     T = {":material/monitoring: 성과 요약": summary, ":material/receipt_long: 오늘의 주문": lambda: orders_tab(L), ":material/account_balance_wallet: 내 계좌": lambda: account_tab(L), ":material/show_chart: 종목 차트": lambda: chart_tab(L), ":material/history: 거래 기록": trades_tab, ":material/fact_check: 성과 검증": check_tab}

@@ -93,7 +93,7 @@ CMD = tb(["단계", "명령", "걸리는 시간", "나오는 것"], [["1", cd("p
 NX = T["다음"]
 
 BODY = """
-<header><h1>코스닥 250일 돌파 전략 상세 설명서</h1>
+<header><h1>KOSDAQ Bollinger Breakout 상세 설명서</h1>
 <p class="lead">시세 자료가 팩터와 모델 점수를 거쳐 매매가 되기까지를 아홉 단계로 나눠 설명한다. 단계마다 계산식을 적고, 그대로 실행할 수 있는 확인 코드와 나와야 하는 결과를 함께 실었다.</p>
 <p class="meta">작성일 2026-12-30 · 확정 전략 3차 · 가격 자료 2010-01-04 ~ 2026-12-07 · 성과는 모두 백테스트이며 실제 매매 기록이 아니다</p></header>
 
@@ -344,5 +344,5 @@ COPY = """for(const b of document.querySelectorAll('.chk button'))b.onclick=asyn
 if __name__ == "__main__":
     out = re.sub(r"⟦(.+?)⟧", lambda m: str(eval(m[1], globals())), BODY, flags=re.S); bare = re.sub(r"<pre.*?</pre>", "", out, flags=re.S); assert "⟦" not in out and "nan" not in bare and "None" not in bare, re.findall(r".{30}(?:⟦|nan|None).{30}", bare)
     js = JS.replace("int:v=>", "pt:v=>Math.round(v)+'점',ic:v=>v.toFixed(2),int:v=>"); assert js != JS
-    doc = '<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>코스닥 250일 돌파 전략 상세 설명서 (3차)</title><style>' + CSS + MORE + '</style></head><body><div class="page"><nav aria-label="목차">' + NAV + "</nav><main>" + out + "</main></div><script>{const CFG=" + json.dumps(B.CFG, ensure_ascii=False, separators=(",", ":")) + ";" + js + COPY + "}</script></body></html>\n"
+    doc = '<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KOSDAQ Bollinger Breakout 상세 설명서 (3차)</title><style>' + CSS + MORE + '</style></head><body><div class="page"><nav aria-label="목차">' + NAV + "</nav><main>" + out + "</main></div><script>{const CFG=" + json.dumps(B.CFG, ensure_ascii=False, separators=(",", ":")) + ";" + js + COPY + "}</script></body></html>\n"
     open("docs/final3_tech_doc.html", "w", encoding="utf-8", newline="\n").write(doc); print(len(doc) // 1024, "KB", len(html.unescape(re.sub(r"<[^>]+>", "", out)).split()), "어절")
