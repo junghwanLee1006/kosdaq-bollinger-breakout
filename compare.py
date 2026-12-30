@@ -14,6 +14,7 @@
   swap=, gap=, slots=, slip=, floor=, smooth=, skip=   교체 점수 차이, 시가 갭, 종목 수, 슬리피지, 최소 주가, 점수 평균 일수, 놓치는 신호 비율
   spare=, early=                   그날 판 돈을 쓰지 않도록 현금으로 남길 자리 수, 마감 직전에 팔아 종가보다 불리하게 받는 비율
   dry=                             점수가 이만큼의 거래일 내내 없으면 판다(5, 흔들 때는 3~7). None이면 팔지 않는다(2026-12-30 이전의 규칙)
+  low=                             점수가 이보다 낮은 신호는 사지 않는다(0.4, 흔들 때는 0.3~0.5). 0이면 모두 산다(2026-12-30 이전의 규칙)
   cancel=                          참이면 살 현금이 모자랄 때 약한 종목도 팔지 않는다(2026-12-30 이전의 규칙)"""
 import importlib
 import os
@@ -72,12 +73,12 @@ def signals(name, k, gap, turn):
 
 def run(name, per, k, drop=None):
     """계좌 하나. 흔드는 숫자는 계좌 번호로 정해지고, 아이디어가 정한 숫자는 흔들지 않는다."""
-    D, x, tag = _G["D"], _G["ideas"][name], _G["tags"][name]; g = np.random.default_rng(10 ** 5 + k); s = dict(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); w = F.spread(k, int(g.integers(35, 46))); kw = dict(gap=g.uniform(.02, .05), swap=g.uniform(.1, .3)); d = int(g.choice(DAYS)); kw["dry"] = int(g.integers(3, 8))
+    D, x, tag = _G["D"], _G["ideas"][name], _G["tags"][name]; g = np.random.default_rng(10 ** 5 + k); s = dict(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); w = F.spread(k, int(g.integers(35, 46))); kw = dict(gap=g.uniform(.02, .05), swap=g.uniform(.1, .3)); d = int(g.choice(DAYS)); kw["dry"], kw["low"] = int(g.integers(3, 8)), g.uniform(.3, .5)
     t, j = signals(name, **(s | (x["signal"] if isinstance(x.get("signal"), dict) else {}))); R = load(tag, 0); r = np.where(np.isfinite(R).any(1)[t], np.nan_to_num(R[t, j], nan=.5), np.nan); ok = np.random.default_rng(k).random(len(t)) >= x.get("skip", float(os.environ.get("COMPARE_SKIP", .3)))
     if "keep" in x: ok &= x["keep"](D, t, j, r)
     if "rank" in x: r = x["rank"](D, t, j, r)
     if drop: ok &= ~np.isin(j, drop)
-    return F.account(D, (t[ok], j[ok], r[ok]), load(tag, x.get("smooth", d)), *F.PERIODS[per], seed=k, warm=w, **kw | {a: x[a] for a in ("swap", "gap", "slots", "slip", "floor", "leave", "spare", "early", "cancel", "dry") if a in x})[:2]
+    return F.account(D, (t[ok], j[ok], r[ok]), load(tag, x.get("smooth", d)), *F.PERIODS[per], seed=k, warm=w, **kw | {a: x[a] for a in ("swap", "gap", "slots", "slip", "floor", "leave", "spare", "early", "cancel", "dry", "low") if a in x})[:2]
 
 
 def job(a):

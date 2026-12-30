@@ -8,7 +8,7 @@
 점수: 모델 순위(5·10·20일 예측, 모델 6개 평균)를 0~1로 나타낸 값. 1이 가장 좋다. 보유 종목은 최근 5일 평균을 쓴다.
       모델은 20일 평균 거래대금 3억 원 이상, 종가 1,000원 이상인 종목만 매긴다. 산 뒤에 거래대금이 줄거나 1,000원 아래로 내려가 점수가 없어지면 4일까지는 중간(0.5)으로 두고, 5거래일 내내 없으면 판다.
 저녁마다: 점수가 5거래일 내내 없는 보유 종목은 다음 날 종가에 팔기로 한다. 사들인 까닭인 관심이 식었고 팔기도 어려워지기 때문이다. 그 자리는 빈자리로 센다. 그날 거래정지인 종목은 거래가 풀린 뒤에 판단한다.
-신호일 저녁: 2차와 같은 매수 신호가 나온 1,000원 이상 종목을 점수가 높은 순으로 세운다.
+신호일 저녁: 2차와 같은 매수 신호가 나온 1,000원 이상 종목을 점수가 높은 순으로 세운다. 점수가 0.4보다 낮으면 빈자리가 있어도 사지 않는다(2026-12-30에 추가).
   1) 빈자리가 있으면 위에서부터 빈자리 수만큼 고른다.
   2) 빈자리가 없으면, 남은 신호 종목의 점수가 가장 약한 보유 종목보다 0.2 넘게 높을 때 그 둘을 바꾸기로 한다. 여러 개면 다음 신호 종목과 그다음 약한 종목을 차례로 견준다.
   거래정지 중인 종목은 점수가 없고 팔 수도 없으므로, 바꿀 대상에서 빼고 빈자리로도 세지 않는다.
@@ -39,7 +39,7 @@ from ml_account import ranks
 
 SLOTS, SPARE, LEAST = 9, 1, .2                                      # 종목 수, 현금으로 남기는 자리 수, 정한 금액의 이만큼도 살 현금이 없으면 사지 않는다
 SWAP, SMOOTH, FLOOR = .2, 5, 1000                                   # 갈아타는 점수 차이, 보유 종목의 점수를 평균 내는 거래일, 살 수 있는 최소 주가(신호일 종가, 원)
-DRY = 5                                                             # 점수가 이만큼의 거래일 내내 없으면 판다
+DRY, LOW = 5, .4                                                    # 점수가 이만큼의 거래일 내내 없으면 판다, 점수가 이보다 낮은 신호는 사지 않는다
 COLS = ["j", "t_sig", "t_in", "t_out", "px_in", "px_out", "rank", "score", "new", "closed"]
 WORKERS = 7                                                         # 두 가지를 동시에 돌려도 되는 만큼
 _G = {}
@@ -73,18 +73,19 @@ def last(D, j, t):
     return int(D.end[j])
 
 
-def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=SPARE, floor=FLOOR, leave=None, early=0., cancel=False, dry=DRY):
+def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=SPARE, floor=FLOOR, leave=None, early=0., cancel=False, dry=DRY, low=LOW):
     """계좌 하나의 일별 자산(시작 = 1), 거래, 일별 가장 큰 종목의 비중. S: 매수 신호(candidates), H: 보유 종목의 점수(scores).
     skip: 신호를 무작위로 놓칠 확률. warm: 며칠 먼저 사기 시작할지(final_strategy2.account 참고). 
     sell: "시가"면 다음 날 시가에 먼저 팔고 종가에 산다(비교용). spare: 현금으로 남기는 자리 수. 0이면 판 돈으로 같은 종가에 산다(할 수 없는 체결이라 비교용).
     early: 마감 동시호가 직전에 팔아서 종가보다 불리하게 받는 비율(비교용).
     cancel: 참이면 살 현금이 모자랄 때 약한 종목도 팔지 않는다(2026-12-30 이전의 규칙, 비교용).
     dry: 점수가 이만큼의 거래일 내내 없는 종목을 다음 날 종가에 판다. None이면 팔지 않는다(2026-12-30 이전의 규칙, 비교용).
+    low: 점수가 이보다 낮은 신호는 사지 않는다. 0이면 모두 산다(2026-12-30 이전의 규칙, 비교용).
     leave: 다른 매도 규칙을 시험할 때만 쓴다. 저녁마다 leave(D, t, j, 보유 정보)가 참인 종목을 다음 날 종가에 팔고, 그 자리는 빈자리로 센다."""
     st, sj, sr = S
     a, b = D.day(start) - warm, D.day(end, "right") - 1
     rng = np.random.default_rng(seed)
-    heard = np.flatnonzero((rng.random(len(st)) >= skip) & (D.rawclose[st, sj] >= floor))
+    heard = np.flatnonzero((rng.random(len(st)) >= skip) & (D.rawclose[st, sj] >= floor) & ~(sr < low))
     day = np.searchsorted(st[heard], np.arange(a, b + 2))               # 날마다 들은 신호가 heard의 어디부터 어디까지인지
     C, O, N = D.aclose, D.aopen, absent(D) if dry else None
     idx, q, gone = np.empty(0, int), np.empty(0), D.T                   # 보유 종목, 수량, 그 가운데 가장 이른 상장폐지일
@@ -197,7 +198,7 @@ def trade_list(D, S, H):
     c = r.closed.astype(bool)
     return pd.DataFrame({"종목코드": D.tickers[r.j], "종목명": D.names[r.j], "신호일": d(r.t_sig), "매수일": d(r.t_in), "매도일": np.where(c, d(r.t_out), "보유중"), "보유거래일": r.t_out - r.t_in,
                          "매수가": D.rawclose[r.t_in, r.j], "수익률%": ((r.px_out / r.px_in - 1) * 100).round(2), "살 때 점수": (r["rank"] * 100).round(1), "팔 때 점수": (r.score * 100).astype(float).round(1),
-                         "바꿔 산 종목": np.where(r.new >= 0, D.names[r.new], "")}).sort_values(["신호일", "종목코드"])
+                         "판 까닭": np.select([~c, r.new >= 0, r.new == -2, r.new == -3], ["", "교체", "현금이 모자라 팔기만", "점수 없음"], "상장폐지"), "바꿔 산 종목": np.where(r.new >= 0, D.names[r.new], "")}).sort_values(["신호일", "종목코드"])
 
 
 def main():
@@ -205,7 +206,7 @@ def main():
     for n, x in kinds.items(): np.save(CACHE / f"final3_main_{n}.npy", scores(D, *x))
     H = np.load(CACHE / f"final3_main_{SMOOTH}.npy")
     near = {"점수 차이 0": dict(swap=0), "점수 차이 0.1": dict(swap=.1), "점수 차이 0.3": dict(swap=.3), "점수 하루치": dict(score=1), "점수 3일 평균": dict(score=3), "점수 10일 평균": dict(score=10), "점수 없는 종목은 0점": dict(score="0점"), "점수가 없으면 마지막 점수": dict(score="마지막"), "갭 제외 없음": dict(gap=None),
-            "5종목": dict(slots=5), "15종목": dict(slots=15), "20종목": dict(slots=20), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가", slots=10, spare=0), "10종목, 현금 없음": dict(slots=10, spare=0), "현금이 모자라면 교체 취소": dict(cancel=True), "점수가 없어도 팔지 않음": dict(dry=None), "점수 없는 날 3일": dict(dry=3), "점수 없는 날 10일": dict(dry=10), "최소 주가 500원": dict(floor=500), "최소 주가 2,000원": dict(floor=2000)}
+            "5종목": dict(slots=5), "15종목": dict(slots=15), "20종목": dict(slots=20), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가", slots=10, spare=0), "10종목, 현금 없음": dict(slots=10, spare=0), "현금이 모자라면 교체 취소": dict(cancel=True), "점수가 없어도 팔지 않음": dict(dry=None), "점수 없는 날 3일": dict(dry=3), "점수 없는 날 10일": dict(dry=10), "최소 점수 없음": dict(low=0.), "최소 점수 30점": dict(low=.3), "최소 점수 50점": dict(low=.5), "최소 주가 500원": dict(floor=500), "최소 주가 2,000원": dict(floor=2000)}
     J = [(n, p, range(s, s + 10), .3, {}) for n in ("2차", "3차") for p in PERIODS for s in range(0, SEEDS, 10)]
     J += [(n, p, range(s, s + 10), .3, kw) for n, kw in near.items() for p in ("2013-18", "2019-26", "2022-26") for s in range(0, SEEDS, 10)]
     J += [("3차, 신호를 놓치지 않은 계좌", p, [0], 0., {}) for p in PERIODS]
@@ -229,17 +230,17 @@ def shake_job(k):
     import final2_doc_data as M
     D = _G["D"]; g = np.random.default_rng(10 ** 5 + k)
     if "R" not in M._G: M._G["R"] = np.load(CACHE / "final3_shake_rank.npy", mmap_mode="r")
-    S = M.picks(D, k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); h = int(g.integers(35, 46)); c = dict(gap=g.uniform(.02, .05), skip=.3, seed=k, warm=spread(k, h)); sw, d, dr = g.uniform(.1, .3), int(g.choice([3, 5, 10])), int(g.integers(3, 8)); o = []
+    S = M.picks(D, k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); h = int(g.integers(35, 46)); c = dict(gap=g.uniform(.02, .05), skip=.3, seed=k, warm=spread(k, h)); sw, d, dr, lo = g.uniform(.1, .3), int(g.choice([3, 5, 10])), int(g.integers(3, 8)), g.uniform(.3, .5); o = []
     for p in PERIODS:
         for n, kw in {"2차": {}, "2차, 10종목": dict(slots=10)}.items():
             o.append(row(n, p, *V2.account(D, S, *PERIODS[p], hold=h, **kw, **c)) | dict(계좌=k))
         for n, kw in {"3차": {}, "3차, 시가 매도": dict(sell="시가", slots=10, spare=0), "3차, 20종목": dict(slots=20)}.items():
-            o.append(row(n, p, *account(D, S, _G["H"][d], *PERIODS[p], swap=sw, dry=dr, **kw, **c)) | dict(계좌=k))
+            o.append(row(n, p, *account(D, S, _G["H"][d], *PERIODS[p], swap=sw, dry=dr, low=lo, **kw, **c)) | dict(계좌=k))
     return o
 
 
 def shake():
-    """정한 숫자가 우연히 잘 맞은 것인지 보려고 숫자를 가까운 값으로 흔든다. 점수 차이 0.1~0.3, 점수 평균 3·5·10일, 점수 없는 날 3~7일, 2차의 보유 35~45일."""
+    """정한 숫자가 우연히 잘 맞은 것인지 보려고 숫자를 가까운 값으로 흔든다. 점수 차이 0.1~0.3, 점수 평균 3·5·10일, 점수 없는 날 3~7일, 최소 점수 30~50점, 2차의 보유 35~45일."""
     D = Data(); np.save(CACHE / "final3_shake_rank.npy", ranks([np.load(CACHE / f"ml_score_{h}.npy") for h in (5, 10, 20)], np.load(CACHE / "ml_tj.npy"), D.aclose.shape))
     for n in (3, 5, 10): np.save(CACHE / f"final3_shake_{n}.npy", scores(D, n))
     with ProcessPoolExecutor(WORKERS, initializer=init, initargs=(candidates(D), "shake", (3, 5, 10))) as ex:
