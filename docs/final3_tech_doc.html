@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>코스닥 250일 돌파 전략 상세 설명서 (3차)</title><style>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KOSDAQ Bollinger Breakout 상세 설명서 (3차)</title><style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#16191d);--ink:light-dark(#1b1f24,#e6e8eb);--sub:light-dark(#59616b,#a2aab4);--line:light-dark(#dde1e6,#31373e);--soft:light-dark(#f4f6f8,#1f2429);--acc:light-dark(#1b63c2,#74aef8);--bad:light-dark(#b92b2c,#ee7374);--tr:light-dark(#c3cad3,#4a525c);--w:light-dark(#257de0,#338ced);--d:light-dark(#f47230,#e76624);--k:light-dark(#00b894,#00a888);--q:light-dark(#f2a600,#d28e05)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html{scroll-padding-top:20px}
@@ -39,7 +39,7 @@ main a{color:var(--acc)}.fun,.rows{margin-bottom:20px}.fun>div{grid-template-col
 @media(max-width:620px){.io{grid-template-columns:1fr;gap:8px}.fun>div{grid-template-columns:minmax(0,1fr) 5.4em}.fx{font-size:14.5px}.rows{--lab:9em!important}.walk{--lab:3em!important}.gap{grid-template-columns:1fr}}
 @media print{.chk{break-inside:auto;overflow:visible}.chk button{display:none}.chk pre{break-inside:auto}}
 </style></head><body><div class="page"><nav aria-label="목차"><a href="#sum">한눈에 보기</a><a href="#ex">따라갈 거래</a><a href="#p1">1단계. 시세와 수정주가</a><a href="#p2">2단계. 대상 종목</a><a href="#p3">3단계. 팩터 38개</a><a href="#p4">4단계. 순위 변환</a><a href="#p5">5단계. 정답</a><a href="#p6">6단계. 학습</a><a href="#p7">7단계. 점수</a><a href="#ev">모델 평가</a><a href="#p8">8단계. 매수 신호</a><a href="#p9">9단계. 교체와 체결</a><a href="#bt">백테스트와 성과</a><a href="#vf">검증</a><a href="#lim">한계</a><a href="#re">처음부터 다시 만들기</a><a href="#gl">용어</a></nav><main>
-<header><h1>코스닥 250일 돌파 전략 상세 설명서</h1>
+<header><h1>KOSDAQ Bollinger Breakout 상세 설명서</h1>
 <p class="lead">시세 자료가 팩터와 모델 점수를 거쳐 매매가 되기까지를 아홉 단계로 나눠 설명한다. 단계마다 계산식을 적고, 그대로 실행할 수 있는 확인 코드와 나와야 하는 결과를 함께 실었다.</p>
 <p class="meta">작성일 2026-12-30 · 확정 전략 3차 · 가격 자료 2010-01-04 ~ 2026-12-07 · 성과는 모두 백테스트이며 실제 매매 기록이 아니다</p></header>
 
