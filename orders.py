@@ -6,13 +6,15 @@
 
 시세: 수집기(quant-krx-data)가 모은 자료를 읽기만 한다. 먼저 수집기의 update_all.cmd를 실행해 둔다.
 내 계좌: account/holdings.csv. 한 줄에 '종목코드,주수'를 적고, 현금은 '현금,금액'으로 적는다. 없으면 빈 양식을 만든다. 사고판 뒤에는 직접 고친다.
-기록: account/orders_날짜.txt. account/는 저장소에 올라가지 않는다.
+화면: 목록을 만들면 대시보드(account/dashboard.html, dashboard.py)를 새로 만들어 브라우저로 연다.
+기록: account/orders_날짜.txt와 .json. account/는 저장소에 올라가지 않는다.
 계산은 cache/live에 따로 한다. 연구에 쓰는 cache/의 시세와 점수는 바꾸지 않는다.
 모델: cache/ml_models에 저장된 그 해의 모델을 쓴다. 없으면(새해 첫 실행) 그 전해까지의 시세로 학습해 저장한다. 약 3~5분 걸린다.
 """
 import argparse
 import os
 import sys
+import webbrowser
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 import build_cache
+import dashboard
 import prep
 import short_ml
 from build_cache import CACHE, connect
@@ -141,39 +144,51 @@ def holdings():
 
 # ---------------------------------------------------------------- 주문 목록
 def report(S, cash, own, skip=(), folder=None):
+    """주문 목록에 들어갈 모든 값. words가 글로, dashboard.py가 화면으로 보여 준다. 그대로 json으로 저장할 수 있다."""
     D, t = S.D, S.D.T - 1; code = {c: j for j, c in enumerate(D.tickers)}; day = f"{D.dates[t]:%Y-%m-%d}"
     if x := [c for c in [*own, *skip] if c not in code]: raise SystemExit(f"시세에 없는 종목코드입니다: {', '.join(x)}")
-    px = D.rawclose[t]; held = {code[c]: n for c, n in own.items()}
+    px = D.rawclose[t]; held = {code[c]: n for c, n in own.items()}; live = np.isfinite(D.aopen[t])
     if x := [f"{D.names[j]}({D.tickers[j]})" for j in held if not np.isfinite(px[j])]: raise SystemExit(f"{day}에 시세가 없는 보유 종목입니다: {', '.join(x)}\n상장폐지됐다면 account/holdings.csv에서 지우고, 받은 돈을 현금에 더해 주세요.")
-    now, avg, known = scores(S, folder); sig = np.flatnonzero(signal(D)[t] & (px >= FLOOR)); new = [j for j in sig.tolist() if j not in held]; pairs = decide(new, [now[j] for j in new], list(held), avg, np.isfinite(D.aopen[t]))
+    now, avg, known = scores(S, folder); sig = np.flatnonzero(signal(D)[t] & (px >= FLOOR)); new = [j for j in sig.tolist() if j not in held]; pairs = decide(new, [now[j] for j in new], list(held), avg, live)
     stock = sum(n * px[j] for j, n in held.items()); total = cash + stock; amount = total / (SLOTS + SPARE); todo = allot(pairs, cash, amount, {code[c] for c in skip}, px * (1 + COMMISSION))
-    name = lambda j: f"{D.names[j]}({D.tickers[j]})"; won = lambda v: f"{int(v):,}원"; pt = lambda v: f"{v * 100:.0f}점"; L = [f"{day} 다음 거래일의 종가 주문 (시세는 {day} 종가까지)", f"내 계좌 {won(total)}: 주식 {len(held)}종목 {won(stock)}, 현금 {won(cash)}. 한 종목에 {won(amount)}", ""]
+    one = lambda j, s: dict(code=str(D.tickers[j]), name=str(D.names[j]), score=int(f"{s[j] * 100:.0f}"), price=int(px[j])); mine = lambda j: one(j, avg) | dict(shares=held[j], value=int(held[j] * px[j]), known=bool(known[j]), live=bool(live[j]))
+    weak = min((j for j in held if live[j]), key=lambda j: avg[j], default=None); new.sort(key=lambda j: -now[j])
+    return dict(day=day, total=int(total), stock=int(stock), cash=int(cash), amount=int(amount), after=int(cash - sum(m for *_, m in todo) + sum(held[o] * px[o] for what, _, o, _ in todo if what in (SWITCH, SELL))), skip=list(skip), rule=dict(slots=SLOTS, swap=round(SWAP * 100), gap=round(GAP * 100)),
+                todo=[dict(what=what, buy=one(j, now), sell=None if out is None else mine(out), money=int(m), part=bool(0 < m < amount * .999), shares=int(m // (px[j] * (1 + COMMISSION))), stop=int(px[j] * (1 + GAP))) for what, j, out, m in todo],
+                held=[mine(j) for j in sorted(held, key=lambda j: avg[j])], signals=[one(j, now) for j in new], weak=None if weak is None else mine(weak))
+
+
+def words(V):
+    """report의 값을 글로 쓴다."""
+    day, held, new = V["day"], V["held"], V["signals"]; name = lambda x: f"{x['name']}({x['code']})"; won = lambda v: f"{v:,}원"; pt = lambda x: f"{x['score']}점"
+    L = [f"{day} 다음 거래일의 종가 주문 (시세는 {day} 종가까지)", f"내 계좌 {won(V['total'])}: 주식 {len(held)}종목 {won(V['stock'])}, 현금 {won(V['cash'])}. 한 종목에 {won(V['amount'])}", ""]
     if len(held) > SLOTS: L += [f"주의: 보유 종목이 {SLOTS}개보다 많습니다. 이 전략으로 산 종목만 적었는지 확인하세요.", ""]
-    sell = lambda j: f"   팔기  {name(j)}  {held[j]:,}주 모두 (5일 평균 {pt(avg[j])})"; stop = lambda j: f"   멈춤  시가가 {won(px[j] * (1 + GAP))}보다 높으면"; ask = []
-    for n, (what, j, out, m) in enumerate(todo, 1):
-        L.append(f"{n}. {what}" + (" (현금이 모자라 남은 만큼만 산다)" if 0 < m < amount * .999 else "")); L += [sell(out)] if what in (SWITCH, SELL) else []
-        if what in (BUY, SWITCH): L += [f"   사기  {name(j)}  {won(m)}어치 ({pt(now[j])}, {day} 종가 {won(px[j])}이면 {int(m // (px[j] * (1 + COMMISSION))):,}주)", stop(j) + (" 사지 않는다" if out is None else " 둘 다 하지 않는다")]
-        elif what == SELL: L += [f"   현금이 모자라 {name(j)}은 사지 않는다. 빈자리는 다음 신호로 채운다", f"{stop(j)[:7]} {D.names[j]}의 시가가 {won(px[j] * (1 + GAP))}보다 높으면 팔지도 않는다"]
-        else: L.append(f"   {name(j)}: " + {NO: "살 수 없다고 적은 종목", SHORT: "살 현금이 모자람", DEAR: "넣을 금액이 1주 값보다 적음"}[what] + ("" if out is None else f". {name(out)}도 팔지 않는다"))
-        if what in (BUY, SWITCH, SELL): ask.append(D.tickers[j])
+    for n, x in enumerate(V["todo"], 1):
+        what, b, o, stop = x["what"], x["buy"], x["sell"], f"시가가 {won(x['stop'])}보다 높으면"
+        L.append(f"{n}. {what}" + (" (현금이 모자라 남은 만큼만 산다)" if x["part"] else "")); L += [f"   팔기  {name(o)}  {o['shares']:,}주 모두 (5일 평균 {pt(o)})"] if what in (SWITCH, SELL) else []
+        if what in (BUY, SWITCH): L += [f"   사기  {name(b)}  {won(x['money'])}어치 ({pt(b)}, {day} 종가 {won(b['price'])}이면 {x['shares']:,}주)", f"   멈춤  {stop}" + (" 사지 않는다" if o is None else " 둘 다 하지 않는다")]
+        elif what == SELL: L += [f"   현금이 모자라 {name(b)}은 사지 않는다. 빈자리는 다음 신호로 채운다", f"   멈춤  {b['name']}의 {stop} 팔지도 않는다"]
+        else: L.append(f"   {name(b)}: " + {NO: "살 수 없다고 적은 종목", SHORT: "살 현금이 모자람", DEAR: "넣을 금액이 1주 값보다 적음"}[what] + ("" if o is None else f". {name(o)}도 팔지 않는다"))
         L.append("")
-    if not todo:
-        weak = min((j for j in held if np.isfinite(D.aopen[t, j])), key=lambda j: avg[j], default=None); best = max(new, key=lambda j: now[j], default=None)
-        L += ["할 일이 없습니다. " + ("새 매수 신호가 없습니다." if best is None else "거래할 수 있는 보유 종목이 없습니다." if weak is None else f"가장 좋은 신호 {name(best)} {pt(now[best])}, 가장 약한 보유 종목 {name(weak)} {pt(avg[weak])}. {SWAP * 100:.0f}점 넘게 차이가 나야 바꿉니다."), ""]
-    if ask:
-        L += ["주문 전에 확인할 것", f"   살 종목: 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 멈춤", "   팔 종목: 하한가이거나, 거래정지이거나, 매도 가능 수량이 없으면 멈춤 (짝지은 종목도 사지 않는다)", f"   멈춘 것이 있으면 그 번호의 살 종목을 빼고 다시 계산한다. 예: python orders.py --skip {' '.join([*skip, ask[0]])}", "   주수는 금액을 동시호가의 예상 체결가로 나눠 정하고, 15:20~15:30에 주문한다", ""]
-        L += [f"모두 체결되면 현금은 약 {won(cash - sum(m for *_, m in todo) + sum(held[o] * px[o] for what, _, o, _ in todo if what in (SWITCH, SELL)))}. account/holdings.csv를 실제 체결 내용으로 고친다", ""]
-    L.append("보유 종목 (5일 평균 점수가 낮은 순)"); L += [f"   {pt(avg[j]):>4}  {name(j)}  {n:,}주  {won(n * px[j])}" + ("" if known[j] else "  점수 없음(50점으로 침)") + ("" if np.isfinite(D.aopen[t, j]) else "  거래정지") for j, n in sorted(held.items(), key=lambda x: avg[x[0]])] or ["   없음"]
-    L.append(f"매수 신호 {len(new)}개 (점수순)"); L += [f"   {pt(now[j]):>4}  {name(j)}  {won(px[j])}" for j in sorted(new, key=lambda j: -now[j])[:12]] or ["   없음"]
-    return day, "\n".join(L), todo
+    if not V["todo"]: L += ["할 일이 없습니다. " + ("새 매수 신호가 없습니다." if not new else "거래할 수 있는 보유 종목이 없습니다." if V["weak"] is None else f"가장 좋은 신호 {name(new[0])} {pt(new[0])}, 가장 약한 보유 종목 {name(V['weak'])} {pt(V['weak'])}. {SWAP * 100:.0f}점 넘게 차이가 나야 바꿉니다."), ""]
+    if ask := [x["buy"]["code"] for x in V["todo"] if x["what"] in (BUY, SWITCH, SELL)]:
+        L += ["주문 전에 확인할 것", f"   살 종목: 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 멈춤", "   팔 종목: 하한가이거나, 거래정지이거나, 매도 가능 수량이 없으면 멈춤 (짝지은 종목도 사지 않는다)", f"   멈춘 것이 있으면 그 번호의 살 종목을 빼고 다시 계산한다. 예: python orders.py --skip {' '.join([*V['skip'], ask[0]])}", "   주수는 금액을 동시호가의 예상 체결가로 나눠 정하고, 15:20~15:30에 주문한다", ""]
+        L += [f"모두 체결되면 현금은 약 {won(V['after'])}. account/holdings.csv를 실제 체결 내용으로 고친다", ""]
+    L.append("보유 종목 (5일 평균 점수가 낮은 순)"); L += [f"   {pt(x):>4}  {name(x)}  {x['shares']:,}주  {won(x['value'])}" + ("" if x["known"] else "  오늘 점수가 없어 50점으로 넣음") + ("" if x["live"] else "  거래정지") for x in held] or ["   없음"]
+    L.append(f"매수 신호 {len(new)}개 (점수순)"); L += [f"   {pt(x):>4}  {name(x)}  {won(x['price'])}" for x in new[:12]] or ["   없음"]
+    return "\n".join(L)
 
 
 def main():
     sys.stdout.reconfigure(errors="replace"); cash, own = holdings(); refresh(ARGS.date or "9999-12-31"); S = Short(); last = str(S.D.dates[-1].date()); warn = []
     if g := hole(S.D): raise SystemExit(f"{g[0]}과 {g[1]} 사이의 거래일 시세가 빠져 있습니다. 수집기를 다시 실행한 뒤 시도하세요.")
-    if not ARGS.date and (x := late(last)): warn = [f"주의: 받지 않은 시세가 있습니다({', '.join(x)}). 아래는 {last}까지의 시세로 만든 늦은 목록입니다. 수집기를 실행한 뒤 다시 시도하세요.", ""]
-    day, text, _ = report(S, cash, own, [c.zfill(6) for c in ARGS.skip]); text = "\n".join([*warn, text]); print("\n" + text)
-    if not ARGS.date: (ACCOUNT / f"orders_{day}.txt").write_text(text + "\n", encoding="utf-8")
+    if not ARGS.date and (x := late(last)): warn = [f"주의: 받지 않은 시세가 있습니다({', '.join(x)}). 아래는 {last}까지의 시세로 만든 늦은 목록입니다. 수집기를 실행한 뒤 다시 시도하세요."]
+    V = report(S, cash, own, [c.zfill(6) for c in ARGS.skip]) | dict(warn=warn, made=f"{datetime.now():%Y-%m-%d %H:%M}"); text = "\n".join([*(x for w in warn for x in (w, "")), words(V)]); print("\n" + text)
+    if ARGS.date: page = dashboard.build([V | dict(test=True)], CACHE / "dashboard.html")
+    else:
+        for f, x in ((".txt", text + "\n"), (".json", json.dumps(V, ensure_ascii=False, indent=1))): (ACCOUNT / f"orders_{V['day']}{f}").write_text(x, encoding="utf-8")
+        page = dashboard.build()
+    print(f"\n대시보드: {page}"); webbrowser.open(page.as_uri())
 
 
 if __name__ == "__main__": main()

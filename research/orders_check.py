@@ -55,9 +55,9 @@ def end_to_end(day):
         r = subprocess.run([sys.executable, __file__, "one"], input=json.dumps(want), text=True, encoding="utf-8", env=os.environ | dict(KRX_CACHE_DIR=str(F.CACHE / f"live_check_{day}"), PYTHONIOENCODING="utf-8")); shutil.rmtree(F.CACHE / f"live_check_{day}"); return r.returncode             # 하루에 2GB쯤 되는 시험용 시세는 지운다
     import orders as O
     want = json.loads(sys.stdin.read()); O.refresh(want["day"]); S = O.Short(); D = S.D; assert str(D.dates[-1].date()) == want["day"] <= "2026-12-07"; assert O.hole(D) is None
-    folder = O.CACHE / "models" if os.environ.get("RETRAIN") else None; now, avg, _ = O.scores(S, folder); code = {c: j for j, c in enumerate(D.tickers)}; day, text, todo = O.report(S, want["cash"], want["own"], folder=folder)
-    got = [[str(D.tickers[j]), None if o is None else str(D.tickers[o])] for _, j, o, _ in todo]; gap = lambda x, v: max((abs(float(v[code[c]]) - s) for c, s in x.items()), default=0.)
-    print(want["day"], "살 종목과 팔 종목 같음", got == want["pairs"], got, "| 점수 차이 신호", gap(want["now"], now), "보유", gap(want["avg"], avg)); print(text)
+    folder = O.CACHE / "models" if os.environ.get("RETRAIN") else None; now, avg, _ = O.scores(S, folder); code = {c: j for j, c in enumerate(D.tickers)}; V = O.report(S, want["cash"], want["own"], folder=folder)
+    got = [[x["buy"]["code"], x["sell"] and x["sell"]["code"]] for x in V["todo"]]; gap = lambda x, v: max((abs(float(v[code[c]]) - s) for c, s in x.items()), default=0.)
+    print(want["day"], "살 종목과 팔 종목 같음", got == want["pairs"], got, "| 점수 차이 신호", gap(want["now"], now), "보유", gap(want["avg"], avg)); print(O.words(V))
 
 
 if __name__ == "__main__":

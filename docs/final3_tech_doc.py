@@ -263,7 +263,7 @@ BODY = """
 <p>지금은 한 번 사고파는 데 약 0.63%가 든다. 예시 종목은 5월 14일 저녁에 5일 평균 점수가 40.9점까지 내려갔고, 87.9점짜리 ⟦NX[0]⟧의 신호가 나와 다음 날 종가에 바꿨다.</p>
 ⟦step("체결")⟧
 <h3>날마다 주문 목록을 만든다</h3>
-<p><code>python orders.py</code>를 실행하면 전날까지의 시세와 내 계좌 파일(<code>account/holdings.csv</code>)을 읽어, 그날 종가에 사고팔 종목과 금액을 보여 준다. 신호일의 시세를 다음 날 낮에 받아도 마감 전이면 된다. 이 프로그램의 판단만으로 2013년부터 다시 매매해도 거래와 잔고가 백테스트와 모두 같다(<code>research/orders_check.py</code>).</p></section>
+<p><code>python orders.py</code>를 실행하면 전날까지의 시세와 내 계좌 파일(<code>account/holdings.csv</code>)을 읽어, 그날 종가에 사고팔 종목과 금액을 보여 준다. 신호일의 시세를 다음 날 낮에 받아도 마감 전이면 된다. 목록은 대시보드(<code>account/dashboard.html</code>)로도 열린다. 보유 종목과 점수, 그날의 매수 신호, 전략 성과, 거래 기록을 함께 볼 수 있다. 이 프로그램의 판단만으로 2013년부터 다시 매매해도 거래와 잔고가 백테스트와 모두 같다(<code>research/orders_check.py</code>).</p></section>
 
 <section>⟦h2("bt")⟧
 <h3>가정</h3>
