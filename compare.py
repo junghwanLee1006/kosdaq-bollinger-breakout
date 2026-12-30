@@ -1,6 +1,7 @@
 """새 아이디어를 3차 버전과 비교하는 공용 코드. 아이디어 파일(예: idea_example.py)에 바뀌는 규칙만 적는다.
   python compare.py idea_example            빠른 비교(계좌 60개, 아이디어 4개에 약 30초): 기간별 수익률과 하락, 판정
-  python compare.py idea_example full 이름  자세한 검사(계좌 200개, 아이디어 하나에 약 1분, 이름을 빼면 전부): 크게 번 종목을 뺀 결과, 우연일 확률, 연도별 수익률. research/results에 저장
+  python compare.py idea_example full 이름  자세한 검사(계좌 200개, 아이디어 하나에 약 1분, 이름은 여럿도 되고 빼면 전부): 크게 번 종목을 뺀 결과, 우연일 확률, 연도별 수익률. research/results에 저장
+  뒤에 all을 붙이면                          신호를 모두 보는 계좌로 비교한다(주문 목록 프로그램을 쓰면 이쪽에 가깝다). 붙이지 않으면 신호의 30%를 놓치는 계좌다. full과 함께 쓰면 결과 파일 이름에 _all이 붙는다
 두 비교 모두 규칙의 숫자를 조금씩 흔든 계좌(final_strategy3.py shake와 같은 숫자)를 쓰고, 같은 번호의 3차 계좌와 짝지어 견준다. 기간은 2026-12-07까지로 고정이라 그 뒤의 자료는 쓰지 않는다.
 
 아이디어 파일에는 IDEAS = {이름: dict(바꿀 것)}을 둔다. 적지 않은 것은 3차 그대로다. 함수는 모두 그날 종가까지의 자료만 써야 한다.
@@ -12,6 +13,7 @@
   score=함수(D)                    [날짜, 종목] 모델 점수를 통째로 바꾼다(신호와 보유 종목 모두)
   swap=, gap=, slots=, slip=, floor=, smooth=, skip=   교체 점수 차이, 시가 갭, 종목 수, 슬리피지, 최소 주가, 점수 평균 일수, 놓치는 신호 비율
   spare=, early=                   그날 판 돈을 쓰지 않도록 현금으로 남길 자리 수, 마감 직전에 팔아 종가보다 불리하게 받는 비율
+  dry=                             점수가 이만큼의 거래일 내내 없으면 판다(5, 흔들 때는 3~7). None이면 팔지 않는다(2026-12-30 이전의 규칙)
   cancel=                          참이면 살 현금이 모자랄 때 약한 종목도 팔지 않는다(2026-12-30 이전의 규칙)"""
 import importlib
 import os
@@ -70,12 +72,12 @@ def signals(name, k, gap, turn):
 
 def run(name, per, k, drop=None):
     """계좌 하나. 흔드는 숫자는 계좌 번호로 정해지고, 아이디어가 정한 숫자는 흔들지 않는다."""
-    D, x, tag = _G["D"], _G["ideas"][name], _G["tags"][name]; g = np.random.default_rng(10 ** 5 + k); s = dict(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); w = F.spread(k, int(g.integers(35, 46))); kw = dict(gap=g.uniform(.02, .05), swap=g.uniform(.1, .3)); d = int(g.choice(DAYS))
-    t, j = signals(name, **(s | (x["signal"] if isinstance(x.get("signal"), dict) else {}))); R = load(tag, 0); r = np.where(np.isfinite(R).any(1)[t], np.nan_to_num(R[t, j], nan=.5), np.nan); ok = np.random.default_rng(k).random(len(t)) >= x.get("skip", .3)
+    D, x, tag = _G["D"], _G["ideas"][name], _G["tags"][name]; g = np.random.default_rng(10 ** 5 + k); s = dict(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); w = F.spread(k, int(g.integers(35, 46))); kw = dict(gap=g.uniform(.02, .05), swap=g.uniform(.1, .3)); d = int(g.choice(DAYS)); kw["dry"] = int(g.integers(3, 8))
+    t, j = signals(name, **(s | (x["signal"] if isinstance(x.get("signal"), dict) else {}))); R = load(tag, 0); r = np.where(np.isfinite(R).any(1)[t], np.nan_to_num(R[t, j], nan=.5), np.nan); ok = np.random.default_rng(k).random(len(t)) >= x.get("skip", float(os.environ.get("COMPARE_SKIP", .3)))
     if "keep" in x: ok &= x["keep"](D, t, j, r)
     if "rank" in x: r = x["rank"](D, t, j, r)
     if drop: ok &= ~np.isin(j, drop)
-    return F.account(D, (t[ok], j[ok], r[ok]), load(tag, x.get("smooth", d)), *F.PERIODS[per], seed=k, warm=w, **kw | {a: x[a] for a in ("swap", "gap", "slots", "slip", "floor", "leave", "spare", "early", "cancel") if a in x})[:2]
+    return F.account(D, (t[ok], j[ok], r[ok]), load(tag, x.get("smooth", d)), *F.PERIODS[per], seed=k, warm=w, **kw | {a: x[a] for a in ("swap", "gap", "slots", "slip", "floor", "leave", "spare", "early", "cancel", "dry") if a in x})[:2]
 
 
 def job(a):
@@ -100,8 +102,8 @@ def show(d, names):
     t = d.groupby(["규칙", "기간"], sort=False)[["연수익", "최대하락", "주당매수"]].mean().unstack("기간").reindex(names); o = pd.DataFrame({f"{c} {p}": t[c, p].round(1) for c in ("연수익", "최대하락") for p in PS}); o["주당매수"] = t["주당매수"].mean(axis=1).round(1); return o
 
 
-def main(module, full=False, only=None):
-    I = importlib.import_module(module).IDEAS; names = [only] if only else list(I); assert all(n in I for n in names) and BASE not in I, f"아이디어 이름: {list(I)}"; D = F.Data(); ideas = {BASE: {}} | {n: I[n] for n in names}; tags = ready(D, ideas); n = 200 if full else 60
+def main(module, full=False, only=(), tail=""):
+    I = importlib.import_module(module).IDEAS; names = list(only) or list(I); assert all(n in I for n in names) and BASE not in I, f"아이디어 이름: {list(I)}"; D = F.Data(); ideas = {BASE: {}} | {n: I[n] for n in names}; tags = ready(D, ideas); n = 200 if full else 60
     try:
         with ProcessPoolExecutor(WORKERS, initializer=init, initargs=(module, tags)) as ex:
             d = frame(ex, [(x, p, s, None, "") for x in ideas for p in PS for s in parts(n)]); o = show(d, list(ideas)); w = d.pivot_table(index="계좌", columns=["규칙", "기간"], values="연수익")
@@ -115,11 +117,12 @@ def main(module, full=False, only=None):
         i = D.dates[D.day(F.PERIODS["전체"][0]):D.day(F.PERIODS["전체"][1], "right")]; E = {x: np.vstack(c) for x, c in E.items()}; m = {x: np.log(pd.Series(c.mean(0), i).resample("ME").last()).diff().dropna() for x, c in E.items()}
         print("\n3차보다 실제로는 낫지 않을 확률(%)"); print(pd.DataFrame({x: {y + "년부터": boot((m[x] - m[BASE])[y:])[3] * 100 for y in ("2013", "2019", "2022")} for x in names}).T.round(0).astype(int).to_string())
         f = lambda e: (lambda y: (y / y.shift(1).fillna(e.iloc[0]) - 1) * 100)(e.resample("YE").last()); y = pd.DataFrame({x: f(pd.DataFrame(c.T, i)).mean(axis=1) for x, c in E.items()} | {b: f(D.index[a].ffill().reindex(i)) for a, b in (("KOSDAQ", "코스닥"), ("KOSPI", "코스피"))}); y.index = y.index.year; print("\n연도별 수익률"); print(y.round(1).to_string())
-        pd.concat([o, q]).to_csv(TRIALS / f"results_{module}.csv", encoding="utf-8-sig"); y.round(2).to_csv(TRIALS / f"results_{module}_years.csv", encoding="utf-8-sig")
+        pd.concat([o, q]).to_csv(TRIALS / f"results_{module}{tail}.csv", encoding="utf-8-sig"); y.round(2).to_csv(TRIALS / f"results_{module}{tail}_years.csv", encoding="utf-8-sig")
     finally:
         _G.clear(); [f.unlink(missing_ok=True) for f in CACHE.glob(f"compare_tmp{os.getpid()}_*.npy")]
 
 
 if __name__ == "__main__":
-    pd.set_option("display.width", 260); pd.set_option("display.unicode.east_asian_width", True); a = sys.argv[1:]
-    main(a[0].removesuffix(".py"), "full" in a[1:2], a[2] if len(a) > 2 else None)
+    pd.set_option("display.width", 260); pd.set_option("display.unicode.east_asian_width", True); a = [x for x in sys.argv[1:] if x != "all"]; every = "all" in sys.argv[1:]
+    if every: os.environ["COMPARE_SKIP"] = "0"                                             # 작업 프로세스가 물려받는다
+    main(a[0].removesuffix(".py"), "full" in a[1:2], a[2:], "_all" if every else "")

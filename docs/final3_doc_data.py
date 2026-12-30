@@ -173,8 +173,8 @@ def curve(a):
     n, seeds = a; E, tr, tp = [], [], []; P = F.PERIODS["전체"]; D = _G["D"]
     for k in seeds:
         if n.startswith("흔듦"):
-            g = np.random.default_rng(10 ** 5 + k); S = near(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); h = int(g.integers(35, 46)); c = dict(gap=g.uniform(.02, .05), skip=.3, seed=k, warm=F.spread(k, h)); sw, d = g.uniform(.1, .3), int(g.choice([3, 5, 10]))
-            E.append((F.V2.account(D, S, *P, hold=h, **c)[0] if n == "흔듦 2차" else F.account(D, S, np.load(tmp(f"h{d}"), mmap_mode="r"), *P, swap=sw, **c)[0]).to_numpy()); continue
+            g = np.random.default_rng(10 ** 5 + k); S = near(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); h = int(g.integers(35, 46)); c = dict(gap=g.uniform(.02, .05), skip=.3, seed=k, warm=F.spread(k, h)); sw, d, dr = g.uniform(.1, .3), int(g.choice([3, 5, 10])), int(g.integers(3, 8))
+            E.append((F.V2.account(D, S, *P, hold=h, **c)[0] if n == "흔듦 2차" else F.account(D, S, np.load(tmp(f"h{d}"), mmap_mode="r"), *P, swap=sw, dry=dr, **c)[0]).to_numpy()); continue
         c = dict(skip=.3, seed=k, warm=F.spread(k))
         if n == "2차": E.append(F.V2.account(D, cand(None), *P, **c)[0].to_numpy()); continue
         e, r, top = F.account(D, cand(None), _G["H"], *P, **c); E.append(e.to_numpy()); tr.append(r.assign(acc=k)); tp.append(top.astype(np.float32))

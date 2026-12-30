@@ -1,7 +1,7 @@
 """확정 전략(final_strategy3.py)의 주문 목록을 만든다. 전날까지의 시세를 받은 뒤, 그날 마감 동시호가(15:20~15:30) 전에 실행한다.
 
   python orders.py                       내 계좌와 시세를 읽어 오늘 종가에 사고팔 종목을 보여 준다
-  python orders.py --skip 012345         살 수 없게 된 종목(시가가 3% 넘게 뜸, 상한가, 거래정지 등)을 빼고 다시 계산한다. 여러 개면 띄어 쓴다
+  python orders.py --skip 012345         사거나 팔 수 없게 된 종목(시가가 3% 넘게 뜸, 상한가, 하한가, 거래정지 등)을 빼고 다시 계산한다. 여러 개면 띄어 쓴다
   python orders.py --date 2026-12-07     그날까지의 시세만으로 시험한다. 기록은 남기지 않는다
 
 시세: 수집기(quant-krx-data)가 모은 자료를 읽기만 한다. 먼저 수집기의 update_all.cmd를 실행해 둔다.
@@ -41,34 +41,40 @@ import short_ml
 from build_cache import CACHE, connect
 from engine import COMMISSION
 from final_strategy import signal
-from final_strategy3 import FLOOR, GAP, LEAST, SLOTS, SMOOTH, SPARE, SWAP
+from final_strategy3 import DRY, FLOOR, GAP, LEAST, SLOTS, SMOOTH, SPARE, SWAP
 from ml_account import ranks
 from short_lib import Short
+from short_ml import MIN_VALUE
 
 ACCOUNT, MODELS, HORIZONS = HERE / "account", HERE / "cache" / "ml_models", (5, 10, 20)
-BUY, SWITCH, SELL, NO, SHORT, DEAR = "사기", "교체", "팔기만", "하지 않음", "현금 부족", "1주 값이 더 비쌈"
+BUY, SWITCH, SELL, NO, SHORT, DEAR, QUIT = "사기", "교체", "팔기만", "하지 않음", "현금 부족", "1주 값이 더 비쌈", "팔기"
 
 
 # ---------------------------------------------------------------- 판단
-def decide(new, score, held, H, traded):
-    """살 종목과 대신 팔 종목(없으면 None)의 짝. new: 보유하지 않은 신호 종목, score: 그 종목들의 점수, held: 보유 종목, H: 보유 종목의 5일 평균 점수, traded: 그날 거래된 종목."""
-    new = [new[k] for k in np.argsort(-np.asarray(score), kind="stable")] if len(new) else []; score = sorted(score, reverse=True); free = max(SLOTS - len(held), 0)
+def quits(held, none, traded):
+    """점수가 5거래일 내내 없어서 팔 종목. none: 종목마다 점수가 며칠째 없는지. 그날 거래정지인 종목은 거래가 풀린 뒤에 판단한다."""
+    return [j for j in held if none[j] >= DRY and traded[j]]
+
+
+def decide(new, score, held, H, traded, out=()):
+    """살 종목과 대신 팔 종목(없으면 None)의 짝. new: 보유하지 않은 신호 종목, score: 그 종목들의 점수, held: 보유 종목, H: 보유 종목의 5일 평균 점수, traded: 그날 거래된 종목, out: 이미 팔기로 한 종목(quits)."""
+    new = [new[k] for k in np.argsort(-np.asarray(score), kind="stable")] if len(new) else []; score = sorted(score, reverse=True); free = max(SLOTS - len(held) + len(out), 0)
     pairs = [(j, None) for j in new[:free]]
-    for j, s, (h, out) in zip(new[free:], score[free:], sorted((H[j], j) for j in held if traded[j])):
+    for j, s, (h, out) in zip(new[free:], score[free:], sorted((H[j], j) for j in held if traded[j] and j not in out)):
         if not s > h + SWAP: break
         pairs.append((j, out))
     return pairs
 
 
-def allot(pairs, cash, amount, skip=(), price=None):
-    """짝마다 할 일과 살 금액. 판 돈은 그날 쓰지 못하므로 지금 있는 현금만 위에서부터 나눠 쓴다. skip: 살 수 없게 된 짝의 새 종목. price: 1주를 사는 데 드는 돈."""
+def allot(pairs, cash, amount, skip=(), price=None, room=SLOTS):
+    """짝마다 할 일과 살 금액. 판 돈은 그날 쓰지 못하므로 지금 있는 현금만 위에서부터 나눠 쓴다. skip: 사거나 팔 수 없게 된 종목. price: 1주를 사는 데 드는 돈. room: 오늘 새로 채울 수 있는 자리. 팔기로 한 종목을 못 팔면 그만큼 준다."""
     todo = []
     for j, out in pairs:
         money = min(amount, cash)
-        if j in skip: todo.append((NO, j, out, 0.)); continue
+        if j in skip or out in skip or (out is None and room < 1): todo.append((NO, j, out, 0.)); continue
         if money < amount * LEAST: todo.append((SHORT if out is None else SELL, j, out, 0.)); continue
         if price is not None and money < price[j]: todo.append((DEAR, j, out, 0.)); continue
-        todo.append((BUY if out is None else SWITCH, j, out, money)); cash -= money
+        todo.append((BUY if out is None else SWITCH, j, out, money)); cash -= money; room -= out is None
     return todo
 
 
@@ -99,12 +105,12 @@ def models(y, folder=None):
 
 
 def scores(S, folder=None):
-    """마지막 거래일의 점수와 5일 평균 점수, 모델이 점수를 매긴 종목인지. final_strategy3.scores와 같은 계산을 최근 5일만 한다."""
-    D = S.D; a = D.T - SMOOTH; X, tj, _ = short_ml.table(S, a); year = D.dates.year.to_numpy()[a + tj[:, 0]]; p = np.empty((len(HORIZONS), len(tj)), np.float32)
+    """마지막 거래일의 점수와 5일 평균 점수, 점수가 며칠째 없는지(5일까지만 센다). final_strategy3의 scores, absent와 같은 계산을 최근 며칠만 한다."""
+    D = S.D; n = max(SMOOTH, DRY); a = D.T - n; X, tj, _ = short_ml.table(S, a); year = D.dates.year.to_numpy()[a + tj[:, 0]]; p = np.empty((len(HORIZONS), len(tj)), np.float32)
     for y in np.unique(year):
         w, M = year == y, models(int(y), folder)
         for q, h in enumerate(HORIZONS): p[q, w] = np.mean([m.predict(X[w]).astype(np.float32) for m in M[h]], 0)
-    R = ranks(p, tj, (SMOOTH, D.N)); Z = np.nan_to_num(R, nan=.5); return Z[-1], pd.DataFrame(Z).rolling(SMOOTH, min_periods=1).mean().to_numpy(np.float32)[-1], np.isfinite(R[-1])
+    R = ranks(p, tj, (n, D.N)); Z = np.nan_to_num(R, nan=.5); return Z[-1], pd.DataFrame(Z).rolling(SMOOTH, min_periods=1).mean().to_numpy(np.float32)[-1], np.logical_and.accumulate(~np.isfinite(R[::-1])).sum(0)
 
 
 def late(last):
@@ -149,12 +155,13 @@ def report(S, cash, own, skip=(), folder=None):
     if x := [c for c in [*own, *skip] if c not in code]: raise SystemExit(f"시세에 없는 종목코드입니다: {', '.join(x)}")
     px = D.rawclose[t]; held = {code[c]: n for c, n in own.items()}; live = np.isfinite(D.aopen[t])
     if x := [f"{D.names[j]}({D.tickers[j]})" for j in held if not np.isfinite(px[j])]: raise SystemExit(f"{day}에 시세가 없는 보유 종목입니다: {', '.join(x)}\n상장폐지됐다면 account/holdings.csv에서 지우고, 받은 돈을 현금에 더해 주세요.")
-    now, avg, known = scores(S, folder); sig = np.flatnonzero(signal(D)[t] & (px >= FLOOR)); new = [j for j in sig.tolist() if j not in held]; pairs = decide(new, [now[j] for j in new], list(held), avg, live)
-    stock = sum(n * px[j] for j, n in held.items()); total = cash + stock; amount = total / (SLOTS + SPARE); todo = allot(pairs, cash, amount, {code[c] for c in skip}, px * (1 + COMMISSION))
-    one = lambda j, s: dict(code=str(D.tickers[j]), name=str(D.names[j]), score=int(f"{s[j] * 100:.0f}"), price=int(px[j])); mine = lambda j: one(j, avg) | dict(shares=held[j], value=int(held[j] * px[j]), known=bool(known[j]), live=bool(live[j]))
-    weak = min((j for j in held if live[j]), key=lambda j: avg[j], default=None); new.sort(key=lambda j: -now[j])
-    return dict(day=day, total=int(total), stock=int(stock), cash=int(cash), amount=int(amount), after=int(cash - sum(m for *_, m in todo) + sum(held[o] * px[o] for what, _, o, _ in todo if what in (SWITCH, SELL))), skip=list(skip), rule=dict(slots=SLOTS, swap=round(SWAP * 100), gap=round(GAP * 100)),
-                todo=[dict(what=what, buy=one(j, now), sell=None if out is None else mine(out), money=int(m), part=bool(0 < m < amount * .999), shares=int(m // (px[j] * (1 + COMMISSION))), stop=int(px[j] * (1 + GAP))) for what, j, out, m in todo],
+    now, avg, none = scores(S, folder); out = quits(held, none, live); bad = {code[c] for c in skip}; sig = np.flatnonzero(signal(D)[t] & (px >= FLOOR)); new = [j for j in sig.tolist() if j not in held]; pairs = decide(new, [now[j] for j in new], list(held), avg, live, out)
+    stock = sum(n * px[j] for j, n in held.items()); total = cash + stock; amount = total / (SLOTS + SPARE); gone = [j for j in out if j not in bad]; todo = [(QUIT if j in gone else NO, None, j, 0.) for j in out] + allot(pairs, cash, amount, bad, px * (1 + COMMISSION), SLOTS - len(held) + len(gone))
+    one = lambda j, s: dict(code=str(D.tickers[j]), name=str(D.names[j]), score=int(f"{s[j] * 100:.0f}"), price=int(px[j])); why = lambda j: "" if not none[j] else "거래정지" if not live[j] else f"20일 평균 거래대금 {D.val20[t, j] / 1e8:.1f}억원" if D.val20[t, j] < MIN_VALUE else f"주가 {FLOOR:,}원 미만" if px[j] < FLOOR else "최근 20거래일 안에 거래정지" if D.eligible[t, j] == 0 else "지표가 모자람"
+    mine = lambda j: one(j, avg) | dict(shares=held[j], value=int(held[j] * px[j]), none=int(none[j]), why=why(j), live=bool(live[j]))
+    weak = min((j for j in held if live[j] and j not in out), key=lambda j: avg[j], default=None); new.sort(key=lambda j: -now[j])
+    return dict(day=day, total=int(total), stock=int(stock), cash=int(cash), amount=int(amount), after=int(cash - sum(m for *_, m in todo) + sum(held[o] * px[o] for what, _, o, _ in todo if what in (SWITCH, SELL, QUIT))), skip=list(skip), rule=dict(slots=SLOTS, swap=round(SWAP * 100), gap=round(GAP * 100), dry=DRY),
+                todo=[dict(what=what, buy=None if j is None else one(j, now) | dict(shares=int(m // (px[j] * (1 + COMMISSION))), stop=int(px[j] * (1 + GAP))), sell=None if o is None else mine(o), money=int(m), part=bool(0 < m < amount * .999)) for what, j, o, m in todo],
                 held=[mine(j) for j in sorted(held, key=lambda j: avg[j])], signals=[one(j, now) for j in new], weak=None if weak is None else mine(weak))
 
 
@@ -164,17 +171,19 @@ def words(V):
     L = [f"{day} 다음 거래일의 종가 주문 (시세는 {day} 종가까지)", f"내 계좌 {won(V['total'])}: 주식 {len(held)}종목 {won(V['stock'])}, 현금 {won(V['cash'])}. 한 종목에 {won(V['amount'])}", ""]
     if len(held) > SLOTS: L += [f"주의: 보유 종목이 {SLOTS}개보다 많습니다. 이 전략으로 산 종목만 적었는지 확인하세요.", ""]
     for n, x in enumerate(V["todo"], 1):
-        what, b, o, stop = x["what"], x["buy"], x["sell"], f"시가가 {won(x['stop'])}보다 높으면"
-        L.append(f"{n}. {what}" + (" (현금이 모자라 남은 만큼만 산다)" if x["part"] else "")); L += [f"   팔기  {name(o)}  {o['shares']:,}주 모두 (5일 평균 {pt(o)})"] if what in (SWITCH, SELL) else []
-        if what in (BUY, SWITCH): L += [f"   사기  {name(b)}  {won(x['money'])}어치 ({pt(b)}, {day} 종가 {won(b['price'])}이면 {x['shares']:,}주)", f"   멈춤  {stop}" + (" 사지 않는다" if o is None else " 둘 다 하지 않는다")]
+        what, b, o = x["what"], x["buy"], x["sell"]; stop = b and f"시가가 {won(b['stop'])}보다 높으면"
+        L.append(f"{n}. {what}" + (" (현금이 모자라 남은 만큼만 산다)" if x["part"] else "")); L += [f"   팔기  {name(o)}  {o['shares']:,}주 모두 (" + (f"점수가 {V['rule']['dry']}거래일 내내 없음. {o['why']})" if what == QUIT else f"5일 평균 {pt(o)})")] if what in (SWITCH, SELL, QUIT) else []
+        if what in (BUY, SWITCH): L += [f"   사기  {name(b)}  {won(x['money'])}어치 ({pt(b)}, {day} 종가 {won(b['price'])}이면 {b['shares']:,}주)", f"   멈춤  {stop}" + (" 사지 않는다" if o is None else " 둘 다 하지 않는다")]
         elif what == SELL: L += [f"   현금이 모자라 {name(b)}은 사지 않는다. 빈자리는 다음 신호로 채운다", f"   멈춤  {b['name']}의 {stop} 팔지도 않는다"]
-        else: L.append(f"   {name(b)}: " + {NO: "살 수 없다고 적은 종목", SHORT: "살 현금이 모자람", DEAR: "넣을 금액이 1주 값보다 적음"}[what] + ("" if o is None else f". {name(o)}도 팔지 않는다"))
+        elif what == QUIT: L.append("   살 종목이 없어도 판다")
+        elif b is None: L.append(f"   {name(o)}: 팔 수 없다고 적은 종목. 팔 수 있는 날에 다시 판다")
+        else: L.append(f"   {name(b)}: " + {NO: "사거나 팔 수 없다고 적은 종목이 있음" if {b["code"], o and o["code"]} & {*V["skip"]} else "팔지 못한 종목이 있어 빈자리가 없음", SHORT: "살 현금이 모자람", DEAR: "넣을 금액이 1주 값보다 적음"}[what] + ("" if o is None else f". {name(o)}도 팔지 않는다"))
         L.append("")
     if not V["todo"]: L += ["할 일이 없습니다. " + ("새 매수 신호가 없습니다." if not new else "거래할 수 있는 보유 종목이 없습니다." if V["weak"] is None else f"가장 좋은 신호 {name(new[0])} {pt(new[0])}, 가장 약한 보유 종목 {name(V['weak'])} {pt(V['weak'])}. {SWAP * 100:.0f}점 넘게 차이가 나야 바꿉니다."), ""]
-    if ask := [x["buy"]["code"] for x in V["todo"] if x["what"] in (BUY, SWITCH, SELL)]:
-        L += ["주문 전에 확인할 것", f"   살 종목: 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 멈춤", "   팔 종목: 하한가이거나, 거래정지이거나, 매도 가능 수량이 없으면 멈춤 (짝지은 종목도 사지 않는다)", f"   멈춘 것이 있으면 그 번호의 살 종목을 빼고 다시 계산한다. 예: python orders.py --skip {' '.join([*V['skip'], ask[0]])}", "   주수는 금액을 동시호가의 예상 체결가로 나눠 정하고, 15:20~15:30에 주문한다", ""]
+    if ask := [(x["buy"] or x["sell"])["code"] for x in V["todo"] if x["what"] in (BUY, SWITCH, SELL, QUIT)]:
+        L += ["주문 전에 확인할 것", f"   살 종목: 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 멈춤", "   팔 종목: 하한가이거나, 거래정지이거나, 매도 가능 수량이 없으면 멈춤 (짝지은 종목도 사지 않는다)", f"   멈춘 것이 있으면 그 종목을 빼고 다시 계산한다. 예: python orders.py --skip {' '.join([*V['skip'], ask[0]])}", "   주수는 금액을 동시호가의 예상 체결가로 나눠 정하고, 15:20~15:30에 주문한다", ""]
         L += [f"모두 체결되면 현금은 약 {won(V['after'])}. account/holdings.csv를 실제 체결 내용으로 고친다", ""]
-    L.append("보유 종목 (5일 평균 점수가 낮은 순)"); L += [f"   {pt(x):>4}  {name(x)}  {x['shares']:,}주  {won(x['value'])}" + ("" if x["known"] else "  오늘 점수가 없어 50점으로 넣음") + ("" if x["live"] else "  거래정지") for x in held] or ["   없음"]
+    L.append("보유 종목 (5일 평균 점수가 낮은 순. 점수가 없는 날은 50점)"); L += [f"   {pt(x):>4}  {name(x)}  {x['shares']:,}주  {won(x['value'])}" + (f"  점수 없음 {x['none']}일째, {x['why']}" if x["none"] else "") for x in held] or ["   없음"]
     L.append(f"매수 신호 {len(new)}개 (점수순)"); L += [f"   {pt(x):>4}  {name(x)}  {won(x['price'])}" for x in new[:12]] or ["   없음"]
     return "\n".join(L)
 
