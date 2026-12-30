@@ -62,11 +62,12 @@ def last(D, j, t):
     return int(D.end[j])
 
 
-def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=SPARE, floor=FLOOR, leave=None, early=0.):
+def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=SPARE, floor=FLOOR, leave=None, early=0., short=None, least=.2):
     """계좌 하나의 일별 자산(시작 = 1), 거래, 일별 가장 큰 종목의 비중. S: 매수 신호(candidates), H: 보유 종목의 점수(scores).
     skip: 신호를 무작위로 놓칠 확률. warm: 며칠 먼저 사기 시작할지(final_strategy2.account 참고). 
     sell: "시가"면 다음 날 시가에 먼저 팔고 종가에 산다(비교용). spare: 현금으로 남기는 자리 수. 0이면 판 돈으로 같은 종가에 산다(할 수 없는 체결이라 비교용).
     early: 마감 동시호가 직전에 팔아서 종가보다 불리하게 받는 비율(비교용).
+    short: 현금이 정한 금액의 least만큼도 없을 때 할 일(비교용). None이면 교체를 취소한다. "팔기만"이면 약한 종목만 팔고 빈자리는 다음 신호로 채운다. "다음 날"이면 먼저 팔고 새 종목은 하루 뒤 종가에 산다.
     leave: 다른 매도 규칙을 시험할 때만 쓴다. 저녁마다 leave(D, t, j, 보유 정보)가 참인 종목을 다음 날 종가에 팔고, 그 자리는 빈자리로 센다."""
     st, sj, sr = S
     a, b = D.day(start) - warm, D.day(end, "right") - 1
@@ -91,11 +92,11 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
         for j in quits:                                                  # leave로 팔기로 한 종목(비교용)
             if j in pos and np.isfinite(O[t, j]) and not D.pend[t, j] and D.rawclose[t, j] > D.base[t, j] * (1 - D.lim[t] + .005):
                 close(j, t, C[t, j])
-        have = cash                                                      # 오늘 판 돈을 쓰기 전의 현금
-        for j, rank, amt, out in buys:                                   # 마감: 전날 고른 종목을 산다
+        have, carry = cash, []                                           # 오늘 판 돈을 쓰기 전의 현금, 하루 미룬 매수
+        for j, rank, amt, out, ref in buys:                                   # 마감: 전날 고른 종목을 산다
             if j in pos or not np.isfinite(O[t, j]):                     # 거래정지
                 continue
-            if gap is not None and O[t, j] > C[t - 1, j] * (1 + gap):    # 시가가 너무 뜬 종목은 뺀다
+            if gap is not None and O[t, j] > ref * (1 + gap):    # 시가가 너무 뜬 종목은 뺀다
                 continue
             if D.rawclose[t, j] >= D.base[t, j] * (1 + D.lim[t] - .005): # 상한가 마감
                 continue
@@ -108,7 +109,10 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
                 continue
             if spare:
                 money = min(money, have)
-            if money < amt * .2:
+            if money < amt * least:
+                if short and both:                                       # 먼저 판다. 판 돈은 내일부터 쓸 수 있다
+                    close(out, t, C[t, out])
+                    if short == "다음 날": carry.append((j, rank, ref))
                 continue
             if both:
                 close(out, t, C[t, out])
@@ -128,12 +132,13 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
             for j in [j for j, p in pos.items() if p["end"] <= t]:        # 상장폐지: 마지막 종가로 청산
                 close(j, t, C[t, j])
         quits = [j for j, p in pos.items() if leave(D, t, j, p)] if leave else []
-        i = [k for k in heard[day[t - a]:day[t - a + 1]].tolist() if sj[k] not in pos]
+        i = [k for k in heard[day[t - a]:day[t - a + 1]].tolist() if sj[k] not in pos and all(sj[k] != c[0] for c in carry)]
+        late = [(j, rank, val / (slots + spare), None, ref) for j, rank, ref in carry]
         if not i:
-            buys = []
+            buys = late
             continue
         live = [j for j, o in zip(idx.tolist(), np.isfinite(O[t, idx])) if j in pos and o]   # 오늘 거래된 보유 종목
-        free = max(slots - len(pos) + sum(j in sells or j in quits for j in live), 0)
+        free = max(slots - len(pos) - len(carry) + sum(j in sells or j in quits for j in live), 0)
         i = np.array(i, int)[np.argsort(-sr[i] if not np.isnan(sr[i]).any() else rng.random(len(i)), kind="stable")]
         pick = [(k, None) for k in i[:free]]
         if swap is not None and len(i) > free:                           # 남은 신호 종목과 약한 보유 종목을 차례로 견준다
@@ -143,7 +148,7 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
                     break
                 sells[j] = (h, sj[k])
                 pick.append((k, j))
-        buys = [(int(sj[k]), sr[k], val / (slots + spare), j) for k, j in pick]
+        buys = late + [(int(sj[k]), sr[k], val / (slots + spare), j, C[t, sj[k]]) for k, j in pick]
     for j, p in pos.items():
         trades.append((j, p["t"] - 1, p["t"], b, p["px"], C[b, j], p["rank"], H[b, j], -1, False))
     r = pd.DataFrame(trades, columns=COLS)
