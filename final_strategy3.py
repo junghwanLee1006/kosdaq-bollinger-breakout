@@ -90,10 +90,10 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
         if sell == "시가":
             for j in [j for j in sells if sellable(D, t, j)]:
                 close(j, t, O[t, j])
+        have = cash                                                      # 오늘 종가에 판 돈을 쓰기 전의 현금
         for j in quits:                                                  # leave로 팔기로 한 종목(비교용)
             if j in pos and np.isfinite(O[t, j]) and not D.pend[t, j] and D.rawclose[t, j] > D.base[t, j] * (1 - D.lim[t] + .005):
                 close(j, t, C[t, j])
-        have = cash                                                      # 오늘 판 돈을 쓰기 전의 현금
         for j, rank, amt, out in buys:                                   # 마감: 전날 고른 종목을 산다
             if j in pos or not np.isfinite(O[t, j]):                     # 거래정지
                 continue
