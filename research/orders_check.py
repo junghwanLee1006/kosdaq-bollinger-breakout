@@ -1,9 +1,11 @@
 """주문 목록 프로그램(orders.py)이 백테스트(final_strategy3.py)와 같은 판단을 하는지 확인한다.
   python research/orders_check.py                       날마다 orders의 판단만으로 처음부터 다시 매매해, 거래와 잔고가 백테스트와 같은지 본다(약 30초)
   python research/orders_check.py 2026-12-07 ...        그날까지의 시세만 수집기에서 새로 읽어 만든 목록이, 그날 저녁 백테스트의 판단과 같은지 본다(하루에 1~2분)
+  환경 변수 RETRAIN=1을 주면 그 해의 모델까지 새로 학습해 견준다(약 5분).
 날짜는 2026-12-07까지만 쓴다. 그 뒤의 자료는 나중의 평가를 위해 남겨 둔다."""
 import _root
 import os
+import shutil
 import subprocess
 import sys
 import warnings
@@ -43,14 +45,14 @@ def days():
 
 
 def end_to_end(day):
-    """백테스트의 그날 저녁 계좌를 1,000만원짜리로 옮겨 orders.py에 넣고, 새로 읽은 시세로 만든 목록과 점수를 견준다."""
+    """백테스트의 그날 저녁 계좌를 1억원짜리로 옮겨 orders.py에 넣고, 새로 읽은 시세로 만든 목록과 점수를 견준다."""
     import json
     if "KRX_CACHE_DIR" not in os.environ:                                                             # 먼저 연구용 시세로 정답을 만든다
         import final_strategy3 as F
         D = F.Data(); t = D.day(day); D, S, H, *_, cash, own, pairs = replay(t); f = lambda j: str(D.tickers[j]); R = np.load(F.CACHE / "ml_tj.npy", mmap_mode="r"); w = slice(*np.searchsorted(S[0], [t, t + 1]))
         k = 1e8 / (cash + sum(q * D.aclose[t, j] for j, q in own.items())); q = {f(j): int(q * D.aclose[t, j] * k // D.rawclose[t, j]) for j, q in own.items()}
         want = dict(day=day, cash=int(cash * k), own=q, pairs=[[f(j), None if o is None else f(o)] for j, o in pairs], avg={f(j): float(H[t, j]) for j in own}, now={f(j): float(s) for j, s in zip(S[1][w], S[2][w])})
-        r = subprocess.run([sys.executable, __file__, "one"], input=json.dumps(want), text=True, encoding="utf-8", env=os.environ | dict(KRX_CACHE_DIR=str(F.CACHE / f"live_check_{day}"), PYTHONIOENCODING="utf-8")); return r.returncode
+        r = subprocess.run([sys.executable, __file__, "one"], input=json.dumps(want), text=True, encoding="utf-8", env=os.environ | dict(KRX_CACHE_DIR=str(F.CACHE / f"live_check_{day}"), PYTHONIOENCODING="utf-8")); shutil.rmtree(F.CACHE / f"live_check_{day}"); return r.returncode             # 하루에 2GB쯤 되는 시험용 시세는 지운다
     import orders as O
     want = json.loads(sys.stdin.read()); O.refresh(want["day"]); S = O.Short(); D = S.D; assert str(D.dates[-1].date()) == want["day"] <= "2026-12-07"; assert O.hole(D) is None
     folder = O.CACHE / "models" if os.environ.get("RETRAIN") else None; now, avg, _ = O.scores(S, folder); code = {c: j for j, c in enumerate(D.tickers)}; day, text, todo = O.report(S, want["cash"], want["own"], folder=folder)

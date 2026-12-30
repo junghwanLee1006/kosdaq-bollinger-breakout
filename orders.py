@@ -149,17 +149,20 @@ def report(S, cash, own, skip=(), folder=None):
     stock = sum(n * px[j] for j, n in held.items()); total = cash + stock; amount = total / (SLOTS + SPARE); todo = allot(pairs, cash, amount, {code[c] for c in skip}, px * (1 + COMMISSION))
     name = lambda j: f"{D.names[j]}({D.tickers[j]})"; won = lambda v: f"{int(v):,}원"; pt = lambda v: f"{v * 100:.0f}점"; L = [f"{day} 다음 거래일의 종가 주문 (시세는 {day} 종가까지)", f"내 계좌 {won(total)}: 주식 {len(held)}종목 {won(stock)}, 현금 {won(cash)}. 한 종목에 {won(amount)}", ""]
     if len(held) > SLOTS: L += [f"주의: 보유 종목이 {SLOTS}개보다 많습니다. 이 전략으로 산 종목만 적었는지 확인하세요.", ""]
-    sell = lambda j: f"   팔기  {name(j)}  {held[j]:,}주 모두 (5일 평균 {pt(avg[j])})"; buy = lambda j, m: f"   사기  {name(j)}  {won(m)}어치 ({pt(now[j])}, {day} 종가 {won(px[j])}이면 {int(m // (px[j] * (1 + COMMISSION))):,}주)"; tail = []
+    sell = lambda j: f"   팔기  {name(j)}  {held[j]:,}주 모두 (5일 평균 {pt(avg[j])})"; stop = lambda j: f"   멈춤  시가가 {won(px[j] * (1 + GAP))}보다 높으면"; ask = []
     for n, (what, j, out, m) in enumerate(todo, 1):
-        L.append(f"{n}. {what}")
-        if what in (BUY, SWITCH): L += ([sell(out)] if out is not None else []) + [buy(j, m), f"   멈춤  {D.names[j]}의 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 {'사지 않는다' if out is None else '둘 다 하지 않는다'}." + ("" if out is None else f" {D.names[out]}을(를) 팔 수 없을 때(하한가, 거래정지, 매도 가능 수량 없음)도 같다.")]; tail.append(D.tickers[j])
-        elif what == SELL: L += [sell(out), f"   현금이 모자라 {name(j)}은(는) 사지 않는다. 빈자리는 다음 신호로 채운다.", f"   멈춤  {D.names[j]}의 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 팔지도 않는다. {D.names[out]}을(를) 팔 수 없을 때도 같다."]; tail.append(D.tickers[j])
-        else: L.append(f"   {name(j)}: " + {NO: "살 수 없다고 적은 종목이다.", SHORT: "살 현금이 모자라 사지 않는다.", DEAR: "넣을 금액이 1주 값보다 적어 사지 않는다."}[what] + ("" if out is None else f" {name(out)}도 팔지 않는다."))
+        L.append(f"{n}. {what}" + (" (현금이 모자라 남은 만큼만 산다)" if 0 < m < amount * .999 else "")); L += [sell(out)] if what in (SWITCH, SELL) else []
+        if what in (BUY, SWITCH): L += [f"   사기  {name(j)}  {won(m)}어치 ({pt(now[j])}, {day} 종가 {won(px[j])}이면 {int(m // (px[j] * (1 + COMMISSION))):,}주)", stop(j) + (" 사지 않는다" if out is None else " 둘 다 하지 않는다")]
+        elif what == SELL: L += [f"   현금이 모자라 {name(j)}은 사지 않는다. 빈자리는 다음 신호로 채운다", f"{stop(j)[:7]} {D.names[j]}의 시가가 {won(px[j] * (1 + GAP))}보다 높으면 팔지도 않는다"]
+        else: L.append(f"   {name(j)}: " + {NO: "살 수 없다고 적은 종목", SHORT: "살 현금이 모자람", DEAR: "넣을 금액이 1주 값보다 적음"}[what] + ("" if out is None else f". {name(out)}도 팔지 않는다"))
+        if what in (BUY, SWITCH, SELL): ask.append(D.tickers[j])
         L.append("")
     if not todo:
         weak = min((j for j in held if np.isfinite(D.aopen[t, j])), key=lambda j: avg[j], default=None); best = max(new, key=lambda j: now[j], default=None)
         L += ["할 일이 없습니다. " + ("새 매수 신호가 없습니다." if best is None else "거래할 수 있는 보유 종목이 없습니다." if weak is None else f"가장 좋은 신호 {name(best)} {pt(now[best])}, 가장 약한 보유 종목 {name(weak)} {pt(avg[weak])}. {SWAP * 100:.0f}점 넘게 차이가 나야 바꿉니다."), ""]
-    if tail: L += [f"'멈춤'에 걸린 종목이 있으면 빼고 다시 계산하세요: python orders.py --skip {' '.join([*skip, tail[0]])}", "금액을 동시호가의 예상 체결가로 나눠 주수를 정하고, 15:20~15:30에 주문합니다. 체결되면 account/holdings.csv를 고칩니다.", ""]
+    if ask:
+        L += ["주문 전에 확인할 것", f"   살 종목: 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 멈춤", "   팔 종목: 하한가이거나, 거래정지이거나, 매도 가능 수량이 없으면 멈춤 (짝지은 종목도 사지 않는다)", f"   멈춘 것이 있으면 그 번호의 살 종목을 빼고 다시 계산한다. 예: python orders.py --skip {' '.join([*skip, ask[0]])}", "   주수는 금액을 동시호가의 예상 체결가로 나눠 정하고, 15:20~15:30에 주문한다", ""]
+        L += [f"모두 체결되면 현금은 약 {won(cash - sum(m for *_, m in todo) + sum(held[o] * px[o] for what, _, o, _ in todo if what in (SWITCH, SELL)))}. account/holdings.csv를 실제 체결 내용으로 고친다", ""]
     L.append("보유 종목 (5일 평균 점수가 낮은 순)"); L += [f"   {pt(avg[j]):>4}  {name(j)}  {n:,}주  {won(n * px[j])}" + ("" if known[j] else "  점수 없음(50점으로 침)") + ("" if np.isfinite(D.aopen[t, j]) else "  거래정지") for j, n in sorted(held.items(), key=lambda x: avg[x[0]])] or ["   없음"]
     L.append(f"매수 신호 {len(new)}개 (점수순)"); L += [f"   {pt(now[j]):>4}  {name(j)}  {won(px[j])}" for j in sorted(new, key=lambda j: -now[j])[:12]] or ["   없음"]
     return day, "\n".join(L), todo
