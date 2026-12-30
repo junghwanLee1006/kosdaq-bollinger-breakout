@@ -109,7 +109,7 @@ def account(D, S, H, start, end, swap=SWAP, gap=GAP, slots=SLOTS, slip=SLIP, ski
         for j, rank, amt, out in buys:                                   # 마감: 전날 고른 종목을 산다
             if j in pos or not np.isfinite(O[t, j]):                     # 거래정지
                 continue
-            if gap is not None and O[t, j] > C[t - 1, j] * (1 + gap):    # 시가가 너무 뜬 종목은 뺀다
+            if gap is not None and (gap(D, t, j) if callable(gap) else O[t, j] > C[t - 1, j] * (1 + gap)):    # 시가가 너무 뜬 종목은 뺀다. 함수를 주면 그날 종가까지 보고 정한다
                 continue
             if D.rawclose[t, j] >= D.base[t, j] * (1 + D.lim[t] - .005): # 상한가 마감
                 continue
