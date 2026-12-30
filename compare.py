@@ -11,7 +11,7 @@
   rank=함수(D, t, j, r)            신호의 점수를 바꾼다
   leave=함수(D, t, j, p)           저녁마다 보유 종목을 보고 참이면 다음 날 종가에 판다. p: 매수가 px, 산 날 t
   score=함수(D)                    [날짜, 종목] 모델 점수를 통째로 바꾼다(신호와 보유 종목 모두)
-  swap=, gap=, slots=, slip=, floor=, smooth=, skip=   교체 점수 차이, 시가 갭, 종목 수, 슬리피지, 최소 주가, 점수 평균 일수, 놓치는 신호 비율
+  swap=, gap=, slots=, slip=, floor=, smooth=, skip=   교체 점수 차이, 시가 갭(3차에는 없다. 0.03이면 3% 넘게 뜬 종목을 사지 않는다), 종목 수, 슬리피지, 최소 주가, 점수 평균 일수, 놓치는 신호 비율
   spare=, early=                   그날 판 돈을 쓰지 않도록 현금으로 남길 자리 수, 마감 직전에 팔아 종가보다 불리하게 받는 비율
   dry=                             점수가 이만큼의 거래일 내내 없으면 판다(5, 흔들 때는 3~7). None이면 팔지 않는다(2026-12-30 이전의 규칙)
   low=                             점수가 이보다 낮은 신호는 사지 않는다(0.4, 흔들 때는 0.3~0.5). 0이면 모두 산다(2026-12-30 이전의 규칙)
@@ -73,7 +73,7 @@ def signals(name, k, gap, turn):
 
 def run(name, per, k, drop=None):
     """계좌 하나. 흔드는 숫자는 계좌 번호로 정해지고, 아이디어가 정한 숫자는 흔들지 않는다."""
-    D, x, tag = _G["D"], _G["ideas"][name], _G["tags"][name]; g = np.random.default_rng(10 ** 5 + k); s = dict(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); w = F.spread(k, int(g.integers(35, 46))); kw = dict(gap=g.uniform(.02, .05), swap=g.uniform(.1, .3)); d = int(g.choice(DAYS)); kw["dry"], kw["low"] = int(g.integers(3, 8)), g.uniform(.3, .5)
+    D, x, tag = _G["D"], _G["ideas"][name], _G["tags"][name]; g = np.random.default_rng(10 ** 5 + k); s = dict(k=g.uniform(1.5, 1.8), gap=g.uniform(.24, .30), turn=g.uniform(.038, .048)); w = F.spread(k, int(g.integers(35, 46))); kw = dict(swap=(g.uniform(.02, .05), g.uniform(.1, .3))[1]); d = int(g.choice(DAYS)); kw["dry"], kw["low"] = int(g.integers(3, 8)), g.uniform(.3, .5)
     t, j = signals(name, **(s | (x["signal"] if isinstance(x.get("signal"), dict) else {}))); R = load(tag, 0); r = np.where(np.isfinite(R).any(1)[t], np.nan_to_num(R[t, j], nan=.5), np.nan); ok = np.random.default_rng(k).random(len(t)) >= x.get("skip", float(os.environ.get("COMPARE_SKIP", .3)))
     if "keep" in x: ok &= x["keep"](D, t, j, r)
     if "rank" in x: r = x["rank"](D, t, j, r)

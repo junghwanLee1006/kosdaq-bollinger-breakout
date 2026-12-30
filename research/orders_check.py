@@ -27,7 +27,7 @@ def replay(stop=None):
     for t in range(a, b + 1):
         locked = lambda o: no(t, o) or D.pend[t, o] or dn(t, o); gone = [j for j in quit_ if not locked(j)]; room = O.SLOTS - len(own) + len(gone); have = cash
         for j in gone: out_(j, t); kinds[O.QUIT] = kinds.get(O.QUIT, 0) + 1
-        bad = {j for j, o in pairs if no(t, j) or D.aopen[t, j] > C[t - 1, j] * (1 + F.GAP) or up(t, j) or (o is not None and locked(o))}
+        bad = {j for j, o in pairs if no(t, j) or up(t, j) or (o is not None and locked(o))}
         for what, j, o, m in O.allot(pairs, have, amount, bad, room=room):
             kinds[what] = kinds.get(what, 0) + 1
             if what in (O.SWITCH, O.SELL): out_(o, t)

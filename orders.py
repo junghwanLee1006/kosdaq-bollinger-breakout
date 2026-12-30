@@ -1,7 +1,7 @@
 """확정 전략(final_strategy3.py)의 주문 목록을 만든다. 전날까지의 시세를 받은 뒤, 그날 마감 동시호가(15:20~15:30) 전에 실행한다.
 
   python orders.py                       내 계좌와 시세를 읽어 오늘 종가에 사고팔 종목을 보여 준다
-  python orders.py --skip 012345         사거나 팔 수 없게 된 종목(시가가 3% 넘게 뜸, 상한가, 하한가, 거래정지 등)을 빼고 다시 계산한다. 여러 개면 띄어 쓴다
+  python orders.py --skip 012345         사거나 팔 수 없게 된 종목(상한가, 하한가, 거래정지 등)을 빼고 다시 계산한다. 여러 개면 띄어 쓴다
   python orders.py --date 2026-12-07     그날까지의 시세만으로 시험한다. 기록은 남기지 않는다
 
 시세: 수집기(quant-krx-data)가 모은 자료를 읽기만 한다. 먼저 수집기의 update_all.cmd를 실행해 둔다.
@@ -41,7 +41,7 @@ import short_ml
 from build_cache import CACHE, connect
 from engine import COMMISSION
 from final_strategy import signal
-from final_strategy3 import DRY, FLOOR, GAP, LEAST, LOW, SLOTS, SMOOTH, SPARE, SWAP
+from final_strategy3 import DRY, FLOOR, LEAST, LOW, SLOTS, SMOOTH, SPARE, SWAP
 from ml_account import ranks
 from short_lib import Short
 from short_ml import MIN_VALUE
@@ -160,8 +160,8 @@ def report(S, cash, own, skip=(), folder=None):
     one = lambda j, s: dict(code=str(D.tickers[j]), name=str(D.names[j]), score=int(f"{s[j] * 100:.0f}"), price=int(px[j])); why = lambda j: "" if not none[j] else "거래정지" if not live[j] else f"20일 평균 거래대금 {D.val20[t, j] / 1e8:.1f}억원" if D.val20[t, j] < MIN_VALUE else f"주가 {FLOOR:,}원 미만" if px[j] < FLOOR else "최근 20거래일 안에 거래정지" if D.eligible[t, j] == 0 else "지표가 모자람"
     mine = lambda j: one(j, avg) | dict(shares=held[j], value=int(held[j] * px[j]), none=int(none[j]), why=why(j), live=bool(live[j]))
     weak = min((j for j in held if live[j] and j not in out), key=lambda j: avg[j], default=None); new.sort(key=lambda j: -now[j])
-    return dict(day=day, total=int(total), stock=int(stock), cash=int(cash), amount=int(amount), after=int(cash - sum(m for *_, m in todo) + sum(held[o] * px[o] for what, _, o, _ in todo if what in (SWITCH, SELL, QUIT))), skip=list(skip), rule=dict(slots=SLOTS, swap=round(SWAP * 100), gap=round(GAP * 100), dry=DRY, low=round(LOW * 100)),
-                todo=[dict(what=what, buy=None if j is None else one(j, now) | dict(shares=int(m // (px[j] * (1 + COMMISSION))), stop=int(px[j] * (1 + GAP))), sell=None if o is None else mine(o), money=int(m), part=bool(0 < m < amount * .999)) for what, j, o, m in todo],
+    return dict(day=day, total=int(total), stock=int(stock), cash=int(cash), amount=int(amount), after=int(cash - sum(m for *_, m in todo) + sum(held[o] * px[o] for what, _, o, _ in todo if what in (SWITCH, SELL, QUIT))), skip=list(skip), rule=dict(slots=SLOTS, swap=round(SWAP * 100), dry=DRY, low=round(LOW * 100)),
+                todo=[dict(what=what, buy=None if j is None else one(j, now) | dict(shares=int(m // (px[j] * (1 + COMMISSION)))), sell=None if o is None else mine(o), money=int(m), part=bool(0 < m < amount * .999)) for what, j, o, m in todo],
                 held=[mine(j) for j in sorted(held, key=lambda j: avg[j])], signals=[one(j, now) | dict(low=j not in good) for j in new], weak=None if weak is None else mine(weak))
 
 
@@ -171,17 +171,17 @@ def words(V):
     L = [f"{day} 다음 거래일의 종가 주문 (시세는 {day} 종가까지)", f"내 계좌 {won(V['total'])}: 주식 {len(held)}종목 {won(V['stock'])}, 현금 {won(V['cash'])}. 한 종목에 {won(V['amount'])}", ""]
     if len(held) > SLOTS: L += [f"주의: 보유 종목이 {SLOTS}개보다 많습니다. 이 전략으로 산 종목만 적었는지 확인하세요.", ""]
     for n, x in enumerate(V["todo"], 1):
-        what, b, o = x["what"], x["buy"], x["sell"]; stop = b and f"시가가 {won(b['stop'])}보다 높으면"
+        what, b, o = x["what"], x["buy"], x["sell"]
         L.append(f"{n}. {what}" + (" (현금이 모자라 남은 만큼만 산다)" if x["part"] else "")); L += [f"   팔기  {name(o)}  {o['shares']:,}주 모두 (" + (f"점수가 {V['rule']['dry']}거래일 내내 없음. {o['why']})" if what == QUIT else f"5일 평균 {pt(o)})")] if what in (SWITCH, SELL, QUIT) else []
-        if what in (BUY, SWITCH): L += [f"   사기  {name(b)}  {won(x['money'])}어치 ({pt(b)}, {day} 종가 {won(b['price'])}이면 {b['shares']:,}주)", f"   멈춤  {stop}" + (" 사지 않는다" if o is None else " 둘 다 하지 않는다")]
-        elif what == SELL: L += [f"   현금이 모자라 {name(b)}은 사지 않는다. 빈자리는 다음 신호로 채운다", f"   멈춤  {b['name']}의 {stop} 팔지도 않는다"]
+        if what in (BUY, SWITCH): L += [f"   사기  {name(b)}  {won(x['money'])}어치 ({pt(b)}, {day} 종가 {won(b['price'])}이면 {b['shares']:,}주)"]
+        elif what == SELL: L += [f"   현금이 모자라 {name(b)}은 사지 않는다. 빈자리는 다음 신호로 채운다", f"   멈춤  {b['name']}: 상한가이거나 거래정지이면 팔지도 않는다"]
         elif what == QUIT: L.append("   살 종목이 없어도 판다")
         elif b is None: L.append(f"   {name(o)}: 팔 수 없다고 적은 종목. 팔 수 있는 날에 다시 판다")
         else: L.append(f"   {name(b)}: " + {NO: "사거나 팔 수 없다고 적은 종목이 있음" if {b["code"], o and o["code"]} & {*V["skip"]} else "팔지 못한 종목이 있어 빈자리가 없음", SHORT: "살 현금이 모자람", DEAR: "넣을 금액이 1주 값보다 적음"}[what] + ("" if o is None else f". {name(o)}도 팔지 않는다"))
         L.append("")
     if not V["todo"]: L += ["할 일이 없습니다. " + ("새 매수 신호가 없습니다." if not new else f"새 매수 신호의 점수가 모두 {V['rule']['low']}점보다 낮습니다." if new[0]["low"] else "거래할 수 있는 보유 종목이 없습니다." if V["weak"] is None else f"가장 좋은 신호 {name(new[0])} {pt(new[0])}, 가장 약한 보유 종목 {name(V['weak'])} {pt(V['weak'])}. {SWAP * 100:.0f}점 넘게 차이가 나야 바꿉니다."), ""]
     if ask := [(x["buy"] or x["sell"])["code"] for x in V["todo"] if x["what"] in (BUY, SWITCH, SELL, QUIT)]:
-        L += ["주문 전에 확인할 것", f"   살 종목: 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 멈춤", "   팔 종목: 하한가이거나, 거래정지이거나, 매도 가능 수량이 없으면 멈춤 (짝지은 종목도 사지 않는다)", f"   멈춘 것이 있으면 그 종목을 빼고 다시 계산한다. 예: python orders.py --skip {' '.join([*V['skip'], ask[0]])}", "   주수는 금액을 동시호가의 예상 체결가로 나눠 정하고, 15:20~15:30에 주문한다", ""]
+        L += ["주문 전에 확인할 것", "   살 종목: 상한가이거나 거래정지이면 멈춤 (짝지은 종목도 팔지 않는다)", "   팔 종목: 하한가이거나, 거래정지이거나, 매도 가능 수량이 없으면 멈춤 (짝지은 종목도 사지 않는다)", f"   멈춘 것이 있으면 그 종목을 빼고 다시 계산한다. 예: python orders.py --skip {' '.join([*V['skip'], ask[0]])}", "   주수는 금액을 동시호가의 예상 체결가로 나눠 정하고, 15:20~15:30에 주문한다", ""]
         L += [f"모두 체결되면 현금은 약 {won(V['after'])}. account/holdings.csv를 실제 체결 내용으로 고친다", ""]
     L.append("보유 종목 (5일 평균 점수가 낮은 순. 점수가 없는 날은 50점)"); L += [f"   {pt(x):>4}  {name(x)}  {x['shares']:,}주  {won(x['value'])}" + (f"  점수 없음 {x['none']}일째, {x['why']}" if x["none"] else "") for x in held] or ["   없음"]
     L.append(f"매수 신호 {len(new)}개 (점수순)"); L += [f"   {pt(x):>4}  {name(x)}  {won(x['price'])}" + (f"  {V['rule']['low']}점보다 낮아 사지 않음" if x["low"] else "") for x in new[:12]] or ["   없음"]
