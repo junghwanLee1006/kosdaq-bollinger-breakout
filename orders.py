@@ -6,20 +6,22 @@
 
 시세: 수집기(quant-krx-data)가 모은 자료를 읽기만 한다. 먼저 수집기의 update_all.cmd를 실행해 둔다.
 내 계좌: account/holdings.csv. 한 줄에 '종목코드,주수'를 적고, 현금은 '현금,금액'으로 적는다. 없으면 빈 양식을 만든다. 사고판 뒤에는 직접 고친다.
-화면: 목록을 만들면 대시보드(account/dashboard.html, dashboard.py)를 새로 만들어 브라우저로 연다.
+화면: 목록을 만들면 대시보드(dashboard.py)를 브라우저로 연다. --no-open을 붙이면 열지 않는다. 계좌도 대시보드의 '내 계좌' 탭에서 고칠 수 있다.
 기록: account/orders_날짜.txt와 .json. account/는 저장소에 올라가지 않는다.
 계산은 cache/live에 따로 한다. 연구에 쓰는 cache/의 시세와 점수는 바꾸지 않는다.
 모델: cache/ml_models에 저장된 그 해의 모델을 쓴다. 없으면(새해 첫 실행) 그 전해까지의 시세로 학습해 저장한다. 약 3~5분 걸린다.
 """
 import argparse
 import os
+import socket
+import subprocess
 import sys
 import webbrowser
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 if __name__ == "__main__":                                              # 아래 모듈들이 읽는 시세의 위치라서 불러오기 전에 정한다
-    P = argparse.ArgumentParser(description="오늘 종가에 사고팔 종목"); P.add_argument("--skip", nargs="+", default=[], metavar="종목코드"); P.add_argument("--date", metavar="YYYY-MM-DD"); ARGS = P.parse_args()
+    P = argparse.ArgumentParser(description="오늘 종가에 사고팔 종목"); P.add_argument("--skip", nargs="+", default=[], metavar="종목코드"); P.add_argument("--date", metavar="YYYY-MM-DD"); P.add_argument("--no-open", action="store_true"); ARGS = P.parse_args()
     os.environ["KRX_CACHE_DIR"] = str(HERE / "cache" / ("live_test" if ARGS.date else "live"))
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
@@ -35,7 +37,6 @@ import numpy as np
 import pandas as pd
 
 import build_cache
-import dashboard
 import prep
 import short_ml
 from build_cache import CACHE, connect
@@ -148,6 +149,13 @@ def holdings():
     return cash, own
 
 
+def save(cash, own):
+    """내 계좌를 고쳐 쓴다. 고치기 전 내용은 holdings_이전.csv에 남긴다. 대시보드가 쓴다."""
+    f = ACCOUNT / "holdings.csv"; ACCOUNT.mkdir(exist_ok=True); t = f.with_suffix(".tmp"); t.write_text("종목코드,주수\n" + f"현금,{cash}\n" + "".join(f"{c},{n}\n" for c, n in own.items()), encoding="utf-8-sig")
+    if f.exists(): (ACCOUNT / "holdings_이전.csv").write_bytes(f.read_bytes())
+    os.replace(t, f)
+
+
 # ---------------------------------------------------------------- 주문 목록
 def report(S, cash, own, skip=(), folder=None):
     """주문 목록에 들어갈 모든 값. words가 글로, dashboard.py가 화면으로 보여 준다. 그대로 json으로 저장할 수 있다."""
@@ -193,11 +201,17 @@ def main():
     if g := hole(S.D): raise SystemExit(f"{g[0]}과 {g[1]} 사이의 거래일 시세가 빠져 있습니다. 수집기를 다시 실행한 뒤 시도하세요.")
     if not ARGS.date and (x := late(last)): warn = [f"주의: 받지 않은 시세가 있습니다({', '.join(x)}). 아래는 {last}까지의 시세로 만든 늦은 목록입니다. 수집기를 실행한 뒤 다시 시도하세요."]
     V = report(S, cash, own, [c.zfill(6) for c in ARGS.skip]) | dict(warn=warn, made=f"{datetime.now():%Y-%m-%d %H:%M}"); text = "\n".join([*(x for w in warn for x in (w, "")), words(V)]); print("\n" + text)
-    if ARGS.date: page = dashboard.build([V | dict(test=True)], CACHE / "dashboard.html")
-    else:
-        for f, x in ((".txt", text + "\n"), (".json", json.dumps(V, ensure_ascii=False, indent=1))): (ACCOUNT / f"orders_{V['day']}{f}").write_text(x, encoding="utf-8")
-        page = dashboard.build()
-    print(f"\n대시보드: {page}"); webbrowser.open(page.as_uri())
+    if ARGS.date: return
+    ACCOUNT.mkdir(exist_ok=True)
+    for f, x in ((".txt", text + "\n"), (".json", json.dumps(V, ensure_ascii=False, indent=1))): (ACCOUNT / f"orders_{V['day']}{f}").write_text(x, encoding="utf-8")
+    if not ARGS.no_open: show()
+
+
+def show(port=8510):
+    """대시보드를 연다. 켜져 있지 않으면 새 창에서 켠다."""
+    with socket.socket() as s: on = s.connect_ex(("127.0.0.1", port)) == 0
+    if on: webbrowser.open(f"http://127.0.0.1:{port}")
+    else: subprocess.Popen([sys.executable, "-m", "streamlit", "run", str(HERE / "dashboard.py")], cwd=HERE, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
 
 if __name__ == "__main__": main()
