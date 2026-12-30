@@ -1,0 +1,176 @@
+"""확정 전략(final_strategy3.py)의 주문 목록을 만든다. 전날까지의 시세를 받은 뒤, 그날 마감 동시호가(15:20~15:30) 전에 실행한다.
+
+  python orders.py                       내 계좌와 시세를 읽어 오늘 종가에 사고팔 종목을 보여 준다
+  python orders.py --skip 012345         살 수 없게 된 종목(시가가 3% 넘게 뜸, 상한가, 거래정지 등)을 빼고 다시 계산한다. 여러 개면 띄어 쓴다
+  python orders.py --date 2026-12-07     그날까지의 시세만으로 시험한다. 기록은 남기지 않는다
+
+시세: 수집기(quant-krx-data)가 모은 자료를 읽기만 한다. 먼저 수집기의 update_all.cmd를 실행해 둔다.
+내 계좌: account/holdings.csv. 한 줄에 '종목코드,주수'를 적고, 현금은 '현금,금액'으로 적는다. 없으면 빈 양식을 만든다. 사고판 뒤에는 직접 고친다.
+기록: account/orders_날짜.txt. account/는 저장소에 올라가지 않는다.
+계산은 cache/live에 따로 한다. 연구에 쓰는 cache/의 시세와 점수는 바꾸지 않는다.
+모델: cache/ml_models에 저장된 그 해의 모델을 쓴다. 없으면(새해 첫 실행) 그 전해까지의 시세로 학습해 저장한다. 약 3~5분 걸린다.
+"""
+import argparse
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if __name__ == "__main__":                                              # 아래 모듈들이 읽는 시세의 위치라서 불러오기 전에 정한다
+    P = argparse.ArgumentParser(description="오늘 종가에 사고팔 종목"); P.add_argument("--skip", nargs="+", default=[], metavar="종목코드"); P.add_argument("--date", metavar="YYYY-MM-DD"); ARGS = P.parse_args()
+    os.environ["KRX_CACHE_DIR"] = str(HERE / "cache" / ("live_test" if ARGS.date else "live"))
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
+import contextlib
+import csv
+import io
+import json
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+
+import joblib
+import numpy as np
+import pandas as pd
+
+import build_cache
+import prep
+import short_ml
+from build_cache import CACHE, connect
+from engine import COMMISSION
+from final_strategy import signal
+from final_strategy3 import FLOOR, GAP, LEAST, SLOTS, SMOOTH, SPARE, SWAP
+from ml_account import ranks
+from short_lib import Short
+
+ACCOUNT, MODELS, HORIZONS = HERE / "account", HERE / "cache" / "ml_models", (5, 10, 20)
+BUY, SWITCH, SELL, NO, SHORT, DEAR = "사기", "교체", "팔기만", "하지 않음", "현금 부족", "1주 값이 더 비쌈"
+
+
+# ---------------------------------------------------------------- 판단
+def decide(new, score, held, H, traded):
+    """살 종목과 대신 팔 종목(없으면 None)의 짝. new: 보유하지 않은 신호 종목, score: 그 종목들의 점수, held: 보유 종목, H: 보유 종목의 5일 평균 점수, traded: 그날 거래된 종목."""
+    new = [new[k] for k in np.argsort(-np.asarray(score), kind="stable")] if len(new) else []; score = sorted(score, reverse=True); free = max(SLOTS - len(held), 0)
+    pairs = [(j, None) for j in new[:free]]
+    for j, s, (h, out) in zip(new[free:], score[free:], sorted((H[j], j) for j in held if traded[j])):
+        if not s > h + SWAP: break
+        pairs.append((j, out))
+    return pairs
+
+
+def allot(pairs, cash, amount, skip=(), price=None):
+    """짝마다 할 일과 살 금액. 판 돈은 그날 쓰지 못하므로 지금 있는 현금만 위에서부터 나눠 쓴다. skip: 살 수 없게 된 짝의 새 종목. price: 1주를 사는 데 드는 돈."""
+    todo = []
+    for j, out in pairs:
+        money = min(amount, cash)
+        if j in skip: todo.append((NO, j, out, 0.)); continue
+        if money < amount * LEAST: todo.append((SHORT if out is None else SELL, j, out, 0.)); continue
+        if price is not None and money < price[j]: todo.append((DEAR, j, out, 0.)); continue
+        todo.append((BUY if out is None else SWITCH, j, out, money)); cash -= money
+    return todo
+
+
+# ---------------------------------------------------------------- 시세와 점수
+def refresh(until):
+    """수집기에 새 거래일이 있으면 계산용 시세를 다시 만든다."""
+    db = connect("krx.sqlite3"); days = {y: f"{n}일, {d}까지" for y, n, d in db.execute("SELECT substr(trade_date, 1, 4), COUNT(*), MAX(trade_date) FROM collection_days WHERE kospi_rows > 0 AND trade_date <= ? GROUP BY 1", (until,))}; db.close()
+    have, done = CACHE / "years.json", CACHE / "ready.json"; read = lambda f: json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    if read(done) == days: return
+    print("새 시세를 계산용으로 정리합니다.", flush=True); CACHE.mkdir(parents=True, exist_ok=True); done.unlink(missing_ok=True); old = read(have); todo = [int(y) for y, x in days.items() if old.get(y) != x or not (CACHE / f"prices_{y}.parquet").exists()]
+    [f.unlink() for f in CACHE.glob("prices_*.parquet") if f.stem[-4:] not in days]
+    with ProcessPoolExecutor(max(1, min(6, len(todo)))) as ex: list(ex.map(build_cache.dump_year, todo, [until] * len(todo)))
+    have.write_text(json.dumps(days, ensure_ascii=False), encoding="utf-8")
+    with open(CACHE / "log.txt", "w", encoding="utf-8") as f, contextlib.redirect_stdout(f): prep.main()
+    done.write_text(json.dumps(days, ensure_ascii=False), encoding="utf-8")
+
+
+def models(y, folder=None):
+    """y년에 쓰는 모델 18개(예측 기간 3개 × 표본 6개)."""
+    folder = folder or MODELS; F = [(h, s, folder / f"{h}{s:03d}_{y}.joblib") for h in HORIZONS for s in short_ml.SEEDS]
+    if not all(f.exists() for *_, f in F):
+        assert CACHE != HERE / "cache", "연구용 cache/에는 쓰지 않는다. python orders.py로 실행한다"
+        print(f"{y}년에 쓸 모델을 학습합니다. 해마다 한 번이고 약 3~5분 걸립니다.", flush=True); folder.mkdir(parents=True, exist_ok=True)
+        with open(CACHE / "log.txt", "a", encoding="utf-8") as f, contextlib.redirect_stdout(f): short_ml.build(); short_ml.label(HORIZONS)
+        with ProcessPoolExecutor(short_ml.WORKERS) as ex:
+            for (*_, f), m in zip(F, ex.map(short_ml.learn, [(y, h, s) for h, s, _ in F])): t = f.with_suffix(".tmp"); joblib.dump(m, t); os.replace(t, f)
+    return {h: [joblib.load(f) for k, _, f in F if k == h] for h in HORIZONS}
+
+
+def scores(S, folder=None):
+    """마지막 거래일의 점수와 5일 평균 점수, 모델이 점수를 매긴 종목인지. final_strategy3.scores와 같은 계산을 최근 5일만 한다."""
+    D = S.D; a = D.T - SMOOTH; X, tj, _ = short_ml.table(S, a); year = D.dates.year.to_numpy()[a + tj[:, 0]]; p = np.empty((len(HORIZONS), len(tj)), np.float32)
+    for y in np.unique(year):
+        w, M = year == y, models(int(y), folder)
+        for q, h in enumerate(HORIZONS): p[q, w] = np.mean([m.predict(X[w]).astype(np.float32) for m in M[h]], 0)
+    R = ranks(p, tj, (SMOOTH, D.N)); Z = np.nan_to_num(R, nan=.5); return Z[-1], pd.DataFrame(Z).rolling(SMOOTH, min_periods=1).mean().to_numpy(np.float32)[-1], np.isfinite(R[-1])
+
+
+def late(last):
+    """마지막 시세 뒤로 어제까지의 평일 가운데 아직 받지 않은 날. 휴장일은 수집기가 0건으로 적어 둔다."""
+    d, end = date.fromisoformat(last), datetime.now(timezone(timedelta(hours=9))).date() - timedelta(1); days = [str(d + timedelta(n)) for n in range(1, (end - d).days + 1) if (d + timedelta(n)).weekday() < 5]
+    db = connect("krx.sqlite3"); got = {x for x, in db.execute("SELECT trade_date FROM collection_days WHERE trade_date > ?", (last,))}; db.close(); return [x for x in days if x not in got]
+
+
+def hole(D):
+    """최근 300거래일에 빠진 거래일이 있으면 그 앞뒤 날짜. 하루가 빠지면 기준가가 전날 종가와 다른 종목이 대부분이 된다."""
+    for t in range(max(1, D.T - 300), D.T):
+        a, b = D.base[t], D.rawclose[t - 1]; m = np.isfinite(a) & np.isfinite(b)
+        if (np.abs(a[m] - b[m]) < .5).mean() < .5: return D.dates[t - 1].date(), D.dates[t].date()
+
+
+# ---------------------------------------------------------------- 내 계좌
+def holdings():
+    """현금과 {종목코드: 주수}. 엑셀로 저장해 앞자리 0이 사라졌거나 쉼표가 들어 있어도 읽는다."""
+    f = ACCOUNT / "holdings.csv"
+    if not f.exists(): ACCOUNT.mkdir(exist_ok=True); f.write_text("종목코드,주수\n현금,0\n", encoding="utf-8-sig"); raise SystemExit(f"{f}에 빈 양식을 만들었습니다.\n'현금' 줄에 이 전략에 쓸 현금을, 그 아래에 이 전략으로 산 종목을 '종목코드,주수'로 한 줄씩 적은 뒤 다시 실행하세요.")
+    raw = f.read_bytes()
+    try: text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError: text = raw.decode("cp949")
+    cash, own = None, {}
+    for n, row in enumerate(csv.reader(io.StringIO(text)), 1):
+        row = [x.strip() for x in row]
+        if not any(row) or row[0] == "종목코드": continue
+        try: v = int("".join(row[1:]).replace(",", "")); assert v >= 0
+        except (ValueError, AssertionError): raise SystemExit(f"{f}의 {n}번째 줄을 읽을 수 없습니다: {','.join(row)}\n'종목코드,주수' 또는 '현금,금액'으로 적어 주세요.")
+        code = row[0].zfill(6)
+        if (row[0] == "현금" and cash is not None) or code in own: raise SystemExit(f"{f}에 {row[0]}이(가) 두 번 적혀 있습니다.")
+        if row[0] == "현금": cash = v
+        elif v: own[code] = v
+    if cash is None: raise SystemExit(f"{f}에 '현금,금액' 줄이 없습니다.")
+    return cash, own
+
+
+# ---------------------------------------------------------------- 주문 목록
+def report(S, cash, own, skip=(), folder=None):
+    D, t = S.D, S.D.T - 1; code = {c: j for j, c in enumerate(D.tickers)}; day = f"{D.dates[t]:%Y-%m-%d}"
+    if x := [c for c in [*own, *skip] if c not in code]: raise SystemExit(f"시세에 없는 종목코드입니다: {', '.join(x)}")
+    px = D.rawclose[t]; held = {code[c]: n for c, n in own.items()}
+    if x := [f"{D.names[j]}({D.tickers[j]})" for j in held if not np.isfinite(px[j])]: raise SystemExit(f"{day}에 시세가 없는 보유 종목입니다: {', '.join(x)}\n상장폐지됐다면 account/holdings.csv에서 지우고, 받은 돈을 현금에 더해 주세요.")
+    now, avg, known = scores(S, folder); sig = np.flatnonzero(signal(D)[t] & (px >= FLOOR)); new = [j for j in sig.tolist() if j not in held]; pairs = decide(new, [now[j] for j in new], list(held), avg, np.isfinite(D.aopen[t]))
+    stock = sum(n * px[j] for j, n in held.items()); total = cash + stock; amount = total / (SLOTS + SPARE); todo = allot(pairs, cash, amount, {code[c] for c in skip}, px * (1 + COMMISSION))
+    name = lambda j: f"{D.names[j]}({D.tickers[j]})"; won = lambda v: f"{int(v):,}원"; pt = lambda v: f"{v * 100:.0f}점"; L = [f"{day} 다음 거래일의 종가 주문 (시세는 {day} 종가까지)", f"내 계좌 {won(total)}: 주식 {len(held)}종목 {won(stock)}, 현금 {won(cash)}. 한 종목에 {won(amount)}", ""]
+    if len(held) > SLOTS: L += [f"주의: 보유 종목이 {SLOTS}개보다 많습니다. 이 전략으로 산 종목만 적었는지 확인하세요.", ""]
+    sell = lambda j: f"   팔기  {name(j)}  {held[j]:,}주 모두 (5일 평균 {pt(avg[j])})"; buy = lambda j, m: f"   사기  {name(j)}  {won(m)}어치 ({pt(now[j])}, {day} 종가 {won(px[j])}이면 {int(m // (px[j] * (1 + COMMISSION))):,}주)"; tail = []
+    for n, (what, j, out, m) in enumerate(todo, 1):
+        L.append(f"{n}. {what}")
+        if what in (BUY, SWITCH): L += ([sell(out)] if out is not None else []) + [buy(j, m), f"   멈춤  {D.names[j]}의 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 {'사지 않는다' if out is None else '둘 다 하지 않는다'}." + ("" if out is None else f" {D.names[out]}을(를) 팔 수 없을 때(하한가, 거래정지, 매도 가능 수량 없음)도 같다.")]; tail.append(D.tickers[j])
+        elif what == SELL: L += [sell(out), f"   현금이 모자라 {name(j)}은(는) 사지 않는다. 빈자리는 다음 신호로 채운다.", f"   멈춤  {D.names[j]}의 시가 등락률이 +{GAP * 100:.0f}%를 넘었거나, 상한가이거나, 거래정지이면 팔지도 않는다. {D.names[out]}을(를) 팔 수 없을 때도 같다."]; tail.append(D.tickers[j])
+        else: L.append(f"   {name(j)}: " + {NO: "살 수 없다고 적은 종목이다.", SHORT: "살 현금이 모자라 사지 않는다.", DEAR: "넣을 금액이 1주 값보다 적어 사지 않는다."}[what] + ("" if out is None else f" {name(out)}도 팔지 않는다."))
+        L.append("")
+    if not todo:
+        weak = min((j for j in held if np.isfinite(D.aopen[t, j])), key=lambda j: avg[j], default=None); best = max(new, key=lambda j: now[j], default=None)
+        L += ["할 일이 없습니다. " + ("새 매수 신호가 없습니다." if best is None else "거래할 수 있는 보유 종목이 없습니다." if weak is None else f"가장 좋은 신호 {name(best)} {pt(now[best])}, 가장 약한 보유 종목 {name(weak)} {pt(avg[weak])}. {SWAP * 100:.0f}점 넘게 차이가 나야 바꿉니다."), ""]
+    if tail: L += [f"'멈춤'에 걸린 종목이 있으면 빼고 다시 계산하세요: python orders.py --skip {' '.join([*skip, tail[0]])}", "금액을 동시호가의 예상 체결가로 나눠 주수를 정하고, 15:20~15:30에 주문합니다. 체결되면 account/holdings.csv를 고칩니다.", ""]
+    L.append("보유 종목 (5일 평균 점수가 낮은 순)"); L += [f"   {pt(avg[j]):>4}  {name(j)}  {n:,}주  {won(n * px[j])}" + ("" if known[j] else "  점수 없음(50점으로 침)") + ("" if np.isfinite(D.aopen[t, j]) else "  거래정지") for j, n in sorted(held.items(), key=lambda x: avg[x[0]])] or ["   없음"]
+    L.append(f"매수 신호 {len(new)}개 (점수순)"); L += [f"   {pt(now[j]):>4}  {name(j)}  {won(px[j])}" for j in sorted(new, key=lambda j: -now[j])[:12]] or ["   없음"]
+    return day, "\n".join(L), todo
+
+
+def main():
+    sys.stdout.reconfigure(errors="replace"); cash, own = holdings(); refresh(ARGS.date or "9999-12-31"); S = Short(); last = str(S.D.dates[-1].date()); warn = []
+    if g := hole(S.D): raise SystemExit(f"{g[0]}과 {g[1]} 사이의 거래일 시세가 빠져 있습니다. 수집기를 다시 실행한 뒤 시도하세요.")
+    if not ARGS.date and (x := late(last)): warn = [f"주의: 받지 않은 시세가 있습니다({', '.join(x)}). 아래는 {last}까지의 시세로 만든 늦은 목록입니다. 수집기를 실행한 뒤 다시 시도하세요.", ""]
+    day, text, _ = report(S, cash, own, [c.zfill(6) for c in ARGS.skip]); text = "\n".join([*warn, text]); print("\n" + text)
+    if not ARGS.date: (ACCOUNT / f"orders_{day}.txt").write_text(text + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__": main()
