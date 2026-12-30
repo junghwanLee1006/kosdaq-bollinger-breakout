@@ -12,7 +12,7 @@
   score=함수(D)                    [날짜, 종목] 모델 점수를 통째로 바꾼다(신호와 보유 종목 모두)
   swap=, gap=, slots=, slip=, floor=, smooth=, skip=   교체 점수 차이, 시가 갭, 종목 수, 슬리피지, 최소 주가, 점수 평균 일수, 놓치는 신호 비율
   spare=, early=                   그날 판 돈을 쓰지 않도록 현금으로 남길 자리 수, 마감 직전에 팔아 종가보다 불리하게 받는 비율
-  short=, least=                   현금이 정한 금액의 least(0.2)만큼도 없을 때: "팔기만" 또는 "다음 날"(먼저 팔고 하루 뒤에 산다)"""
+  cancel=                          참이면 살 현금이 모자랄 때 약한 종목도 팔지 않는다(2026-12-30 이전의 규칙)"""
 import importlib
 import os
 import sys
@@ -75,7 +75,7 @@ def run(name, per, k, drop=None):
     if "keep" in x: ok &= x["keep"](D, t, j, r)
     if "rank" in x: r = x["rank"](D, t, j, r)
     if drop: ok &= ~np.isin(j, drop)
-    return F.account(D, (t[ok], j[ok], r[ok]), load(tag, x.get("smooth", d)), *F.PERIODS[per], seed=k, warm=w, **kw | {a: x[a] for a in ("swap", "gap", "slots", "slip", "floor", "leave", "spare", "early", "short", "least") if a in x})[:2]
+    return F.account(D, (t[ok], j[ok], r[ok]), load(tag, x.get("smooth", d)), *F.PERIODS[per], seed=k, warm=w, **kw | {a: x[a] for a in ("swap", "gap", "slots", "slip", "floor", "leave", "spare", "early", "cancel") if a in x})[:2]
 
 
 def job(a):
