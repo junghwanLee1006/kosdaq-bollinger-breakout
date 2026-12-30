@@ -36,7 +36,7 @@ def replay(stop=None):
         if t < D.T - 1:
             for j in [j for j in own if F.last(D, j, since[j]) <= t]: out_(j, t)                      # 상장폐지
         k = np.arange(*np.searchsorted(S[0], [t, t + 1])); k = [x for x in k if D.rawclose[t, S[1][x]] >= F.FLOOR and S[2][x] >= F.LOW and S[1][x] not in own]
-        live = np.isfinite(D.aopen[t]); quit_ = O.quits(list(own), N[t], live); pairs = O.decide([int(S[1][x]) for x in k], [float(S[2][x]) for x in k], list(own), H[t], live, quit_)
+        live = np.isfinite(D.aopen[t]); quit_ = O.quits(list(own), N[t], live); pairs = O.decide([int(S[1][x]) for x in k], [float(S[2][x]) for x in k], list(own), H[t], live, C[t] < D.ma250[t], quit_)
     return D, S, H, np.array(eq), L, {j: since[j] for j in own}, kinds, cash, own, pairs, quit_
 
 

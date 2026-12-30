@@ -1,7 +1,7 @@
 """확정 전략 3차 버전 (2026-12-30, 코스닥 전용)
 
 2차(final_strategy2.py)와 다른 점은 네 가지다.
-  파는 때: 40거래일 뒤 시가 -> 더 나은 종목이 나왔을 때 가장 약한 종목과 종가에 바꾼다. 점수가 5거래일 내내 없으면 바로 판다(2026-12-30에 추가)
+  파는 때: 40거래일 뒤 시가 -> 더 나은 종목이 나왔을 때 가장 약한 종목과 종가에 바꾼다. 250일선 아래로 내려간 종목은 더 쉽게 바꾼다. 점수가 5거래일 내내 없으면 바로 판다(둘 다 2026-12-30에 추가)
   종목 수: 20 -> 9, 그리고 한 종목을 살 현금을 늘 남겨 둔다(2026-12-29에 '10종목, 현금 없음'에서 변경)
   최소 주가: 500원 -> 1,000원(신호일 종가)
   시가: 3% 넘게 뜨면 사지 않던 규칙을 없앴다(2026-12-30). 종가에 사므로 시가가 사는 값과 이어지지 않고, 빼도 성과가 같다(research/idea_gap.py)
@@ -12,6 +12,8 @@
 신호일 저녁: 2차와 같은 매수 신호가 나온 1,000원 이상 종목을 점수가 높은 순으로 세운다. 점수가 0.4보다 낮으면 빈자리가 있어도 사지 않는다(2026-12-30에 추가).
   1) 빈자리가 있으면 위에서부터 빈자리 수만큼 고른다.
   2) 빈자리가 없으면, 남은 신호 종목의 점수가 가장 약한 보유 종목보다 0.2 넘게 높을 때 그 둘을 바꾸기로 한다. 여러 개면 다음 신호 종목과 그다음 약한 종목을 차례로 견준다.
+     종가가 250일선 아래로 내려간 보유 종목은 점수에서 0.2를 뺀 값으로 줄을 세우고 견준다. 신호의 점수가 더 높기만 하면 바꾼다는 뜻이다(2026-12-30에 추가).
+     산 까닭인 돌파가 실패했는데도, 모델은 떨어진 종목을 좋게 보아 점수를 높게 주기 때문이다(research/weak_points.py).
   거래정지 중인 종목은 점수가 없고 팔 수도 없으므로, 바꿀 대상에서 빼고 빈자리로도 세지 않는다.
 다음 날 마감: 팔기로 한 종목과 바꾸기로 한 종목을 팔고, 남겨 둔 현금으로 새 종목을 산다. 둘 다 종가다. 판 돈은 다음 매수에 쓴다.
               현금이 모자라면(하루에 두 번째 교체부터 대개 그렇다) 있는 만큼만 산다.
@@ -73,7 +75,7 @@ def last(D, j, t):
     return int(D.end[j])
 
 
-def account(D, S, H, start, end, swap=SWAP, gap=None, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=SPARE, floor=FLOOR, leave=None, early=0., cancel=False, dry=DRY, low=LOW):
+def account(D, S, H, start, end, swap=SWAP, gap=None, slots=SLOTS, slip=SLIP, skip=0., seed=0, warm=0, sell="종가", spare=SPARE, floor=FLOOR, leave=None, early=0., cancel=False, dry=DRY, low=LOW, fail=True, mark=None):
     """계좌 하나의 일별 자산(시작 = 1), 거래, 일별 가장 큰 종목의 비중. S: 매수 신호(candidates), H: 보유 종목의 점수(scores).
     skip: 신호를 무작위로 놓칠 확률. warm: 며칠 먼저 사기 시작할지(final_strategy2.account 참고). 
     sell: "시가"면 다음 날 시가에 먼저 팔고 종가에 산다(비교용). spare: 현금으로 남기는 자리 수. 0이면 판 돈으로 같은 종가에 산다(할 수 없는 체결이라 비교용).
@@ -81,7 +83,9 @@ def account(D, S, H, start, end, swap=SWAP, gap=None, slots=SLOTS, slip=SLIP, sk
     cancel: 참이면 살 현금이 모자랄 때 약한 종목도 팔지 않는다(2026-12-30 이전의 규칙, 비교용).
     dry: 점수가 이만큼의 거래일 내내 없는 종목을 다음 날 종가에 판다. None이면 팔지 않는다(2026-12-30 이전의 규칙, 비교용).
     low: 점수가 이보다 낮은 신호는 사지 않는다. 0이면 모두 산다(2026-12-30 이전의 규칙, 비교용).
-    leave: 다른 매도 규칙을 시험할 때만 쓴다. 저녁마다 leave(D, t, j, 보유 정보)가 참인 종목을 다음 날 종가에 팔고, 그 자리는 빈자리로 센다."""
+    leave: 다른 매도 규칙을 시험할 때만 쓴다. 저녁마다 leave(D, t, j, 보유 정보)가 참인 종목을 다음 날 종가에 팔고, 그 자리는 빈자리로 센다.
+    fail: 참이면 종가가 250일선 아래로 내려간 보유 종목에는 교체 점수 차이를 요구하지 않는다. 거짓이면 다른 종목과 똑같이 본다(2026-12-30 이전의 규칙, 비교용).
+    mark: 바꿀 종목을 고르는 규칙을 시험할 때만 쓴다. mark(D, t, j, 보유 정보, 점수)가 돌려주는 점수로 약한 종목을 가린다. nan을 돌려주면 그 종목은 바꾸지 않는다."""
     st, sj, sr = S
     a, b = D.day(start) - warm, D.day(end, "right") - 1
     rng = np.random.default_rng(seed)
@@ -154,11 +158,12 @@ def account(D, S, H, start, end, swap=SWAP, gap=None, slots=SLOTS, slip=SLIP, sk
         i = np.array(i, int)[np.argsort(-sr[i] if not np.isnan(sr[i]).any() else rng.random(len(i)), kind="stable")]
         pick = [(k, None) for k in i[:free]]
         if swap is not None and len(i) > free:                           # 남은 신호 종목과 약한 보유 종목을 차례로 견준다
-            weak = sorted((h, j) for h, j in zip(H[t, live], live) if j not in sells and j not in quits and h == h)
+            h = H[t, live] if mark is None else np.array([mark(D, t, j, pos[j], H[t, j]) for j in live])
+            weak = sorted((x, j) for x, j in zip(h - swap * (C[t, live] < D.ma250[t, live]) if fail else h, live) if j not in sells and j not in quits and x == x)
             for k, (h, j) in zip(i[free:], weak):
                 if not sr[k] > h + swap:
                     break
-                sells[j] = (h, sj[k])
+                sells[j] = (H[t, j], sj[k])
                 pick.append((k, j))
         buys = [(int(sj[k]), sr[k], val / (slots + spare), j) for k, j in pick]
     for j, p in pos.items():
@@ -206,7 +211,7 @@ def main():
     for n, x in kinds.items(): np.save(CACHE / f"final3_main_{n}.npy", scores(D, *x))
     H = np.load(CACHE / f"final3_main_{SMOOTH}.npy")
     near = {"점수 차이 0": dict(swap=0), "점수 차이 0.1": dict(swap=.1), "점수 차이 0.3": dict(swap=.3), "점수 하루치": dict(score=1), "점수 3일 평균": dict(score=3), "점수 10일 평균": dict(score=10), "점수 없는 종목은 0점": dict(score="0점"), "점수가 없으면 마지막 점수": dict(score="마지막"), "시가가 3% 넘게 뜨면 제외": dict(gap=V2.GAP),
-            "5종목": dict(slots=5), "15종목": dict(slots=15), "20종목": dict(slots=20), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가", slots=10, spare=0), "10종목, 현금 없음": dict(slots=10, spare=0), "현금이 모자라면 교체 취소": dict(cancel=True), "점수가 없어도 팔지 않음": dict(dry=None), "점수 없는 날 3일": dict(dry=3), "점수 없는 날 10일": dict(dry=10), "최소 점수 없음": dict(low=0.), "최소 점수 30점": dict(low=.3), "최소 점수 50점": dict(low=.5), "최소 주가 500원": dict(floor=500), "최소 주가 2,000원": dict(floor=2000)}
+            "5종목": dict(slots=5), "15종목": dict(slots=15), "20종목": dict(slots=20), "30종목": dict(slots=30), "슬리피지 0.5%": dict(slip=.005), "시가 매도": dict(sell="시가", slots=10, spare=0), "10종목, 현금 없음": dict(slots=10, spare=0), "현금이 모자라면 교체 취소": dict(cancel=True), "점수가 없어도 팔지 않음": dict(dry=None), "점수 없는 날 3일": dict(dry=3), "점수 없는 날 10일": dict(dry=10), "250일선 아래도 똑같이 봄": dict(fail=False), "최소 점수 없음": dict(low=0.), "최소 점수 30점": dict(low=.3), "최소 점수 50점": dict(low=.5), "최소 주가 500원": dict(floor=500), "최소 주가 2,000원": dict(floor=2000)}
     J = [(n, p, range(s, s + 10), .3, {}) for n in ("2차", "3차") for p in PERIODS for s in range(0, SEEDS, 10)]
     J += [(n, p, range(s, s + 10), .3, kw) for n, kw in near.items() for p in ("2013-18", "2019-26", "2022-26") for s in range(0, SEEDS, 10)]
     J += [("3차, 신호를 놓치지 않은 계좌", p, [0], 0., {}) for p in PERIODS]
